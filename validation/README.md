@@ -27,7 +27,7 @@ wzp8_ee_nunuH_Hbb_ecm240_0.root  N=10000 H-decay-ok=10000 | E rms 0.281 GeV (1.0
 |---|---|---|
 | `H-decay-ok` | events where the Higgs decays to the channel in the file name (`_Hbb_`, `_Hcc_`, ...) | equal to `N` |
 | `E rms`, `in core` | spread of the total final-state energy around `--ecm` (default 240 GeV), and the fraction of events within 2 GeV of it | the beam energy spread (0.165% per beam: about 0.28 GeV at 240 GeV) |
-| `vtx` | spread of the primary vertex in x, y, z | the vertex smearing of the cards (9.7 µm, 25.5 nm, 0.64 mm) |
+| `vtx` | spread of the primary vertex in x, y, z | the vertex smearing of the cards (9.7 um, 25.5 nm, 0.64 mm) |
 | `nch`, `K+-`, `K0S`, `p`, `Lam`, `gam` | mean multiplicities per event | similar between workflows, up to known generator differences |
 | `reco`, `jets` | mean numbers of reconstructed particles and jets | not near zero (an empty reco record means a broken Delphes card or output config) |
 | `stable` | PDG IDs of the final-state particles | K0S, Lambda etc. absent (they decay); pi, K, K0L, n, p present |

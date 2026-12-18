@@ -540,7 +540,7 @@ python3 jftprod.py status  CONFIG -o OUTPUT [-s PATTERN ...] [--check]
 in key4hep 2026-04-08: it gives the calorimeter phi bins as a number, where this Delphes expects
 a list of bin edges. The result is less than one reconstructed particle per event, and almost no
 jets. The example production contains this patch, which builds the same 314 phi bins as a list
-(then about 52 reconstructed particles per event for ννH, H → bb):
+(then about 52 reconstructed particles per event for nunuH, H -> bb):
 
 ```yaml
 defaults:

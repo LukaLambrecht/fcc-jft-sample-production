@@ -4,8 +4,7 @@ A production config is a YAML file (usually in `production-configs/`) that lists
 produce. This page documents every key it accepts. For a guided introduction, see the
 [tutorial](tutorial.md); for a complete example, see `production-configs/example_nunuH_ecm240.yaml`.
 
-Unknown keys are refused at every level, so a typo stops the production with an error instead
-of being ignored. To check a config without running anything, use
+Note: to check a config without running anything, use
 `python3 jftprod.py inspect <config>`.
 
 <!-- MAINTENANCE: keep this page in sync with jftprod/config.py, jftprod/cards.py and the
@@ -32,10 +31,10 @@ samples:                          # required
 |---|---|---|---|
 | `production` | yes | string | Name of the production. Used for the submission directory (`~/jft-submissions/<production>/...`), the HTCondor batch name and the local scratch directory. |
 | `key4hep_release` | yes | string | key4hep release used by the batch jobs (`source /cvmfs/sw.hsf.org/key4hep/setup.sh -r <release>`). Interactive runs use the release set up in the shell, and warn if it differs. Quote it (`"2026-04-08"`). |
-| `output` | no | string | Default output directory: a path (e.g. `/eos/user/...`) or an xrootd URL (`root://...`). `-o/--output` on the command line takes precedence. If neither is given, `run`, `submit` and `status` refuse to start. `status` and `submit --missing` need a path, not a URL. Besides the samples, it gets a `metadata/` folder with a copy of this config and the cards (see [Output metadata](tutorial.md#output-metadata)). |
+| `output` | no | string | Default output directory: a path (e.g. `/eos/user/...`) or an xrootd URL (`root://...`). `-o/--output` on the command line takes precedence. If neither is given, `run`, `submit` and `status` refuse to start. Besides the samples, it gets a `metadata/` folder with a copy of this config and the cards (see [Output metadata](tutorial.md#output-metadata)). |
 | `defaults` | no | mapping | Sample settings applied to every sample (see [Sample settings](#sample-settings)). A sample's own settings take precedence. |
 | `condor` | no | mapping | HTCondor settings (see [condor](#condor)). |
-| `samples` | yes | mapping | Sample name → sample settings. At least one sample. |
+| `samples` | yes | mapping | Sample name -> sample settings. At least one sample. |
 
 ## Sample settings
 
@@ -43,14 +42,14 @@ These keys can be used per sample, and (all of them) in `defaults`.
 
 | key | required | type | default | meaning |
 |---|---|---|---|---|
-| `workflow` | yes | string | — | Generator chain: `pythia8`, `whizard_pythia6` or `whizard_pythia8` (see [Workflows](#workflows)). |
-| `n_events` | yes | integer > 0 | — | Total number of events of the sample. |
+| `workflow` | yes | string | - | Generator chain: `pythia8`, `whizard_pythia6` or `whizard_pythia8` (see [Workflows](#workflows)). |
+| `n_events` | yes | integer > 0 | - | Total number of events of the sample. |
 | `events_per_job` | no | integer > 0 | `10000` | Events per job (chunk). The sample is split into `ceil(n_events / events_per_job)` chunks, at most 99999; the last chunk can be smaller. |
-| `cards` | yes | mapping | — | Generator cards: card role → [card reference](#card-references). The required roles depend on the workflow. |
+| `cards` | yes | mapping | - | Generator cards: card role -> [card reference](#card-references). The required roles depend on the workflow. |
 | `simulation` | no | mapping | IDEA Delphes | Detector simulation (see [simulation](#simulation)). |
 | `keep` | no | list | `[]` | Extra outputs to copy besides the EDM4HEP file (see [keep](#keep)). |
-| `patches` | no | mapping | `{}` | Changes to cards without copying them: card role → patch (see [patches](#patches)). |
-| `channels` | no | list | — | Expands the sample into one sample per channel (see [channels](#channels)). |
+| `patches` | no | mapping | `{}` | Changes to cards without copying them: card role -> patch (see [patches](#patches)). |
+| `channels` | no | list | - | Expands the sample into one sample per channel (see [channels](#channels)). |
 | `seed_offset` | no | integer 1..8999 | from the name | Sets the random seeds (see [Seeds](#seeds)). |
 
 **Merging.** For each sample, the built-in defaults, then `defaults`, then the sample's own
@@ -195,7 +194,7 @@ Settings for `jftprod.py submit`. All are optional.
 |---|---|---|---|
 | `flavour` | string | `workday` | `+JobFlavour` of the chunk jobs: maximum run time (`espresso` 20 min, `microcentury` 1 h, `longlunch` 2 h, `workday` 8 h, `tomorrow` 1 day, `testmatch` 3 days, `nextweek` 1 week) |
 | `integration_flavour` | string | `workday` | `+JobFlavour` of the Whizard integration jobs |
-| `max_retries` | integer ≥ 0 | `2` | how often DAGMan retries a failed job |
+| `max_retries` | integer >= 0 | `2` | how often DAGMan retries a failed job |
 | `request_memory` | string | none | e.g. `"4 GB"`; HTCondor's default if not given |
 | `accounting_group` | string | none | `+AccountingGroup`, e.g. `group_u_FCC.local_gen` |
 | `extra` | mapping | `{}` | any other submit-file lines, written as `key = value` (e.g. `requirements: '(OpSysAndVer =?= "AlmaLinux9")'`) |
