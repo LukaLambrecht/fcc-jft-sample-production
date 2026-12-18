@@ -40,7 +40,7 @@ samples:                          # required
 
 ## Sample settings
 
-These keys can be used per sample, and (all of them) in `defaults`.
+These keys can be used per sample, and (all except `same_events_as`) in `defaults`.
 
 | key | required | type | default | meaning |
 |---|---|---|---|---|
@@ -53,6 +53,7 @@ These keys can be used per sample, and (all of them) in `defaults`.
 | `patches` | no | mapping | `{}` | Changes to cards without copying them: card role -> patch (see [patches](#patches)). |
 | `channels` | no | list | - | Expands the sample into one sample per channel (see [channels](#channels)). |
 | `seed_offset` | no | integer 1..8999 | from the name | Sets the random seeds (see [Seeds](#seeds)). |
+| `same_events_as` | no | sample name | - | Takes the generated events of another sample of this config, to simulate them differently (see [same_events_as](#same_events_as)). |
 
 **Merging.** For each sample, the built-in defaults, then `defaults`, then the sample's own
 settings are merged. Mappings (`simulation`, `patches`, `cards`, and the patch of one card role)
@@ -209,6 +210,51 @@ of its settings (card references, patches, ...). The name must contain `{channel
 e.g. in Delphes (Tcl) or Whizard code inside patches, are left as they are. Other settings can only be
 changed per channel by writing the samples separately.
 
+### same_events_as
+
+```yaml
+samples:
+  p8_ee_nunuH_{channel}_ecm240:              # Delphes (the default simulation)
+    workflow: pythia8
+    channels: [Hbb, Hcc]
+    n_events: 100000
+    events_per_job: 1000
+    cards:
+      pythia8: cards/pythia8/p8_ee_nunuH_{channel}_ecm240.cmd
+  p8_ee_nunuH_{channel}_ecm240_CLD:          # the first 10000 of the same events, with CLD
+    same_events_as: p8_ee_nunuH_{channel}_ecm240
+    channels: [Hbb, Hcc]
+    n_events: 10000
+    simulation:
+      type: fullsim
+      detector: CLD
+      reconstruction_args: [--cms, "240"]
+```
+
+The sample gets the same generated events as the sample it names, which must be in the same
+config and must not use `same_events_as` itself. The events are generated again with the same
+seeds (not copied), so the two samples can be run separately, in any order, or only one of
+them. This is how one set of generated events goes through different detector simulations:
+other Delphes cards, Delphes and full simulation, or other full simulation settings.
+
+- **Taken from the other sample** (and refused in the sample itself, so that the events cannot
+  differ by mistake): `workflow`, `cards`, the patches of the generator cards, `events_per_job`
+  and the seeds (`seed_offset`). `events_per_job` must be the same because each chunk has its own
+  seed: chunk `c` of both samples contains the same events.
+- **Free:** `simulation` (with its card patches), `keep`, `n_events` (default: that of the other
+  sample) and the sample name. With fewer events, the sample has the first events of the other one.
+- Choose `events_per_job` for the slower simulation: full simulation needs about 1000 events per
+  job (see [fullsim](#fullsim)), so the Delphes sample then also has jobs of 1000 events.
+- With `channels`, `{channel}` is filled in `same_events_as` too.
+- The detector simulation uses the same seed in both samples; this does not matter, since the
+  simulations are different.
+- The Whizard integration runs again for the sample too, with the same seed, which gives the same
+  grids.
+- `validation/compare_events.py` checks that two files have the same generated events (see
+  `validation/README.md`); worth doing for a few chunks, since the jobs of the two samples run
+  on different machines. Note that the full simulation boosts the generated particles by the
+  beam crossing angle (CLD: 15 mrad, along x), and Delphes does not.
+
 ### Seeds
 
 Each sample has a `seed_offset` between 1 and 8999. Unless given, it is derived from the sample
@@ -219,7 +265,8 @@ name (so renaming a sample changes its seeds). Then:
 
 Seeds are reproducible, stay below Pythia8's maximum (900000000), and loading a config fails if
 two samples have the same `seed_offset`. In that case set `seed_offset` explicitly for one of
-them. Do not set `seed_offset` in `defaults` or in a sample with `channels`: all those samples
+them. Samples with [`same_events_as`](#same_events_as) are the exception: they take the seeds of
+the other sample on purpose. Do not set `seed_offset` in `defaults` or in a sample with `channels`: all those samples
 would get the same offset, which is refused.
 
 ## Card references
@@ -295,25 +342,25 @@ samples:
     cards:
       whizard: fccconfig@pre_summer2026:FCCee/Generator/Whizard/v3.1.5/wzp6_ee_nunuH_Hbb_ecm240.sin
 
-  p8_ee_nunuH_Hbb_ecm240_trkCov:               # same physics, another Delphes card
+  p8_ee_nunuH_Hbb_ecm240:
     workflow: pythia8
     n_events: 100000
+    events_per_job: 1000                       # small enough for the full simulation sharing these events
     seed_offset: 4242
     cards:
       pythia8: cards/pythia8/p8_ee_nunuH_Hbb_ecm240.cmd
+
+  p8_ee_nunuH_Hbb_ecm240_trkCov:               # the same events, another Delphes card
+    same_events_as: p8_ee_nunuH_Hbb_ecm240
     simulation:
       card: fccconfig@pre_summer2026:FCCee/Delphes/delphes_card_IDEAtrkCov.tcl
     patches:
       delphes_card: {replace: []}              # the default patch is for card_IDEA.tcl only
 
-  p8_ee_nunuH_Hbb_ecm240_CLD:                  # same physics, CLD full simulation
-    workflow: pythia8
-    n_events: 100000
-    events_per_job: 1000
-    seed_offset: 4243
+  p8_ee_nunuH_Hbb_ecm240_CLD:                  # the first 10000 of the same events, CLD full simulation
+    same_events_as: p8_ee_nunuH_Hbb_ecm240
+    n_events: 10000
     keep: [sim]
-    cards:
-      pythia8: cards/pythia8/p8_ee_nunuH_Hbb_ecm240.cmd
     simulation:                                # another type: the Delphes settings above are not used
       type: fullsim
       detector: CLD

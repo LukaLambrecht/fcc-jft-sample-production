@@ -13,6 +13,8 @@ They are intended to catch mistakes that might otherwise take a long time to not
 
 - random seeds that repeat between chunks or samples,
   or a Whizard seed that does not reach the event generation step;
+- samples with `same_events_as` that could get other generated events than the sample they name
+  (other generator settings or seeds);
 - card patches that are applied wrongly or silently do nothing;
 - invalid or mistyped production configs that are no longer refused;
 - simulation settings that mix between types (e.g. Delphes defaults ending up in a full

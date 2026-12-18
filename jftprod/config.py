@@ -38,13 +38,14 @@ CONDOR_DEFAULTS = {
 }
 TOP_LEVEL_KEYS = {"production", "key4hep_release", "output", "defaults", "condor", "samples"}
 SAMPLE_KEYS = {"workflow", "n_events", "events_per_job", "cards", "patches", "simulation",
-               "keep", "channels", "seed_offset"}
+               "keep", "channels", "seed_offset", "same_events_as"}
 # Maximum number of chunks (jobs) per sample, set by the seed scheme.
 # Each sample owns a block of 100k seeds, from seed_offset * 100k to seed_offset * 100k + (100k - 1):
 #   - the Whizard integration uses the first seed of the block, seed_offset * 100k;
 #   - chunk c (counting from 0) uses seed_offset * 100000 + c + 1.
 # With at most 99999 chunks, the last chunk seed is seed_offset * 100000 + 99999, still inside
-# the sample's own block, so different samples never share a seed.
+# the sample's own block, so different samples never share a seed (except samples with
+# 'same_events_as', which take the seeds of another sample on purpose).
 MAX_CHUNKS = 99_999
 
 
@@ -69,6 +70,7 @@ class Sample:
     keep: list
     seed_offset: int
     channel: str = None
+    same_events_as: str = None   # name of the sample whose generated events (seeds) this one reuses
 
     @property
     def n_chunks(self):
@@ -204,6 +206,34 @@ def default_seed_offset(name):
     return zlib.crc32(name.encode()) % 8999 + 1   # 1..8999, so seeds stay below Pythia8's limit 900000000
 
 
+# Settings that determine the generated events: a sample with 'same_events_as' takes them from the
+# other sample (and the seeds). Each chunk has its own seed, so events_per_job must be the same too.
+EVENT_KEYS = ("workflow", "cards", "events_per_job")
+
+
+def _take_event_settings(c, *, own, samples, where):
+    """
+    For a sample with 'same_events_as' (settings c, own block own): take the workflow, generator
+    cards, their patches, events per job and seeds of the sample it names (from samples, the ones
+    made so far), and n_events too unless given. Giving any of these in the sample is refused, so
+    that the generated events cannot differ by mistake.
+    """
+    other = next((s for s in samples if s.name == c["same_events_as"] and not s.same_events_as), None)
+    if other is None:
+        raise ConfigError(f"{where}: same_events_as {c['same_events_as']}: no such sample in this config "
+                          "(it must be a sample without same_events_as itself)")
+    given = [k for k in (*EVENT_KEYS, "seed_offset") if k in own]
+    given += [f"patches of the generator card '{r}'" for r in own.get("patches") or {} if r in other.cards]
+    if given:
+        raise ConfigError(f"{where}: cannot be given with same_events_as (taken from {other.name}): "
+                          f"{', '.join(given)}")
+    c.update(workflow=other.workflow, cards=copy.deepcopy(other.cards), events_per_job=other.events_per_job,
+             seed_offset=other.seed_offset)
+    c.setdefault("n_events", other.n_events)
+    c["patches"] = ({r: p for r, p in c["patches"].items() if r not in other.cards}
+                    | {r: copy.deepcopy(p) for r, p in other.patches.items() if r in other.cards})
+
+
 def load(path):
     """
     Read a production config (YAML), apply defaults, expand channels and check everything.
@@ -226,20 +256,23 @@ def load(path):
         raise ConfigError(f"{path}: 'samples' must be a non-empty mapping of sample name -> settings")
 
     # check default and condor settings
-    _check_keys(mapping=raw.get("defaults") or {}, allowed=SAMPLE_KEYS, where="defaults")
+    _check_keys(mapping=raw.get("defaults") or {}, allowed=SAMPLE_KEYS - {"same_events_as"}, where="defaults")
     _check_keys(mapping=raw.get("condor") or {}, allowed=set(CONDOR_DEFAULTS), where="condor")
     defaults = _merge_settings(DEFAULTS, raw.get("defaults"))
     condor = _merge(CONDOR_DEFAULTS, raw.get("condor"))
 
     # loop over samples
     samples = []
+    position = {}   # sample name -> place in the config, to keep that order in the end
     default_patch_roles = set((raw.get("defaults") or {}).get("patches") or {})
     used_default_patch_roles = set()
-    for template, cfg in raw["samples"].items():
+    # (samples with 'same_events_as' last, since they take settings from the sample they name)
+    for template, cfg in sorted(raw["samples"].items(), key=lambda item: "same_events_as" in (item[1] or {})):
         cfg = cfg or {}
 
         # override defaults with custom settings for this sample
         _check_keys(mapping=cfg, allowed=SAMPLE_KEYS, where=f"sample {template}")
+        own = cfg
         own_patch_roles = set(cfg.get("patches") or {})
         cfg = _merge_settings(defaults, cfg)
 
@@ -255,10 +288,12 @@ def load(path):
 
         # loop over channels
         # (dummy single-iteration loop if no channels are set)
-        for channel in (channels if channels is not None else [None]):
+        for i_channel, channel in enumerate(channels if channels is not None else [None]):
             fmt = {"channel": channel} if channel is not None else {}
             c = _fill(cfg, **fmt)
             name = fill(template, **fmt)
+            if c.get("same_events_as"):
+                _take_event_settings(c, own=own, samples=samples, where=f"sample {name}")
             for key in ("workflow", "n_events", "cards"):
                 if key not in c:
                     raise ConfigError(f"sample {name}: missing '{key}'")
@@ -267,7 +302,8 @@ def load(path):
             s = Sample(name=name, workflow=c["workflow"], n_events=int(c["n_events"]),
                        events_per_job=int(c["events_per_job"]), cards=c["cards"], patches=c["patches"],
                        simulation=c["simulation"], keep=c["keep"],
-                       seed_offset=int(c.get("seed_offset") or default_seed_offset(name)), channel=channel)
+                       seed_offset=int(c.get("seed_offset") or default_seed_offset(name)), channel=channel,
+                       same_events_as=c.get("same_events_as"))
 
             # do some more checks
             if s.n_events < 1 or s.events_per_job < 1:
@@ -287,6 +323,7 @@ def load(path):
 
             # add sample to list
             samples.append(s)
+            position[s.name] = (list(raw["samples"]).index(template), i_channel)
 
     # check that each patch in 'defaults' is used by at least one sample (catches typos in roles)
     unused = default_patch_roles - used_default_patch_roles
@@ -294,14 +331,17 @@ def load(path):
         raise ConfigError(f"defaults: patches for card roles that no sample has: {sorted(unused)}")
 
     # check for duplicates
+    samples.sort(key=lambda s: position[s.name])
     names = [s.name for s in samples]
     dupes = {n for n in names if names.count(n) > 1}
     if dupes:
         raise ConfigError(f"duplicate sample names: {sorted(dupes)}")
 
-    # set seed offsets
+    # check that samples have their own seeds (except those that share events on purpose)
     offsets = {}
     for s in samples:
+        if s.same_events_as:
+            continue
         if s.seed_offset in offsets:
             raise ConfigError(f"samples {offsets[s.seed_offset]} and {s.name} have the same seed_offset "
                               f"{s.seed_offset}; set 'seed_offset' explicitly for one of them")

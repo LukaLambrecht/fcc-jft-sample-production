@@ -109,7 +109,8 @@ def sample_entry(*, info, sample, texts, config_file):
         "seeds": {"seed_offset": sample.seed_offset,
                   "chunk_seed": f"seed_offset * 100000 + chunk + 1 = {sample.chunk_seed(0)}.."
                                 f"{sample.chunk_seed(sample.n_chunks - 1)} (generators and simulation)",
-                  **({"integration_seed": sample.integration_seed} if info["needs_integration"] else {})},
+                  **({"integration_seed": sample.integration_seed} if info["needs_integration"] else {}),
+                  **({"same_events_as": sample.same_events_as} if sample.same_events_as else {})},
         "whizard_integration": ("once per sample, grids reused by all jobs" if info["needs_integration"]
                                 else ("in every job" if "whizard" in texts else None)),
         "cards": cards,

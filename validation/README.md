@@ -8,6 +8,7 @@ an export for the event display. Run them after `source setup.sh`, from the repo
 | `validate_edm4hep.py` | EDM4HEP files (the output of this repository) |
 | `validate_hepmc.py` | HepMC3 files |
 | `characterize_samples.py` | directories of `<sample>_<chunk>.root` files (EDM4HEP or ntuples) |
+| `compare_events.py` | two EDM4HEP files that should have the same generated events |
 | `export_phoenix.py` | one EDM4HEP file from CLD full simulation |
 
 ## validate_edm4hep.py
@@ -71,6 +72,33 @@ python3 validation/characterize_samples.py <ntuple directory> --branches --no-pe
 It shows gaps in the chunk numbers, entries per file and per sample, and unreadable files.
 It does not know how many chunks a sample should have, so missing chunks after the last one go unnoticed.
 To check against what a production should contain, use `python3 jftprod.py status <config> -o <output> --check`.
+
+## compare_events.py
+
+Checks that two EDM4HEP files have the same generated events, event by event, e.g. the same
+chunk of two samples with `same_events_as` (see docs/production-config.md):
+
+```bash
+python3 validation/compare_events.py <output>/p8_ee_nunuH_Hbb_ecm240/p8_ee_nunuH_Hbb_ecm240_0.root \
+                                     <output>/p8_ee_nunuH_Hbb_ecm240_CLD/p8_ee_nunuH_Hbb_ecm240_CLD_0.root
+```
+
+```
+same generated events: 1000 of 1000 compared
+```
+
+- It compares the generator final-state particles: an event is the same if it has the same
+  particles (PDG IDs) and at least 90% of them have the same momentum (py, pz, within 1e-3).
+  Not all of them need to: the full simulation (Geant4) decays particles that fly (K0S, Lambda,
+  B, ...) itself, with the decay products of the generator, which can change their momenta a
+  little. In tests, 98-100% of the particles matched for the same events, and at most 4% for
+  different events.
+- px and E are not compared: the full simulation boosts the generated events by the beam
+  crossing angle (along x), Delphes does not.
+- Works for Delphes and full simulation files: the MC collection is `MCParticles` if the file
+  has it, else `Particle` (IDEA output config); give another with `--mc`.
+- If the files have different numbers of events, the first events are compared. `-n N` compares
+  at most N events. The exit code is 1 if any event differs, and the differing events are listed.
 
 ## export_phoenix.py
 

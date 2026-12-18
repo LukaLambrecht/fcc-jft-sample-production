@@ -1,8 +1,11 @@
 # Example production configuration with full simulation
 #
 # Processes: e+e- -> Z(nu_mu nu_mu~) H(jj) at 240 GeV, with three generator setups (7 channels each),
-# the same as in example_nunuH_ecm240.yaml. The sample names, and so the random seeds, are the same
-# too: the generated events are identical, only the detector simulation differs.
+# the same as in example_nunuH_ecm240.yaml.
+# Note: the events are not the same as those of example_nunuH_ecm240.yaml, even though the sample
+# names (and so the seeds) are: the events per job differ, and each job has its own seed. To get the
+# same events with both simulations, put the samples in one config with 'same_events_as' (see
+# docs/production-config.md).
 # Detector: CLD, Geant4 full simulation (ddsim) and reconstruction (CLDConfig), EDM4HEP output.
 #
 # Use as follows:

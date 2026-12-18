@@ -22,6 +22,9 @@ Supported detector simulations, for every workflow:
 | `delphes` (default) | any Delphes card; default IDEA (`card_IDEA.tcl` from FCC-config `pre_summer2026`) |
 | `fullsim`  | CLD (ddsim, and reconstruction with CLDConfig); other detectors can be added |
 
+The same generated events can go through several simulations (e.g. two Delphes cards, or
+Delphes and CLD), to compare detectors event by event (`same_events_as`).
+
 What to produce is described in a short YAML file per production (`production-configs/`).
 Generator and simulation cards are either provided by the user (`cards/`) or referenced directly from
 [FCC-config](https://github.com/HEP-FCC/FCC-config), without copying them.

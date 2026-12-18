@@ -218,6 +218,13 @@ python3 jftprod.py run production-configs/example_nunuH_ecm240.yaml -o /tmp/debu
   for ntuples).
 - `validation/validate_hepmc.py FILES`: the same physics checks on HepMC3 files (e.g. kept with
   `keep: [hepmc]` in `whizard_pythia6`).
+- `validation/compare_events.py FILE_A FILE_B`: checks that two files have the same generated
+  events, e.g. a chunk of two samples sharing their events (see
+  [The same events with different simulations](#the-same-events-with-different-simulations)).
+- `validation/export_phoenix.py FILE -o NAME.edm4hep.json`: exports a few full-simulation (CLD)
+  events for the Phoenix event display in a web browser.
+
+See `validation/README.md` for details.
 
 ### Output metadata
 
@@ -239,7 +246,7 @@ before any job starts, so you can always tell later exactly how a sample was mad
 | `workflow` | name, description and the steps of a job (e.g. what `fix_lhe` does) |
 | `simulation` | simulation type, description, the steps of a job, and the settings that are not cards (e.g. detector, geometry, reconstruction options) |
 | `events` | `n_events`, `events_per_job`, `n_chunks` |
-| `seeds` | `seed_offset`, the seed of each chunk, and the Whizard integration seed |
+| `seeds` | `seed_offset`, the seed of each chunk, the Whizard integration seed, and `same_events_as` if the sample shares the events of another one |
 | `whizard_integration` | whether the integration ran once per sample or in every job |
 | `cards` | per card role: file in `cards/`, the reference from the config, where it came from (GitHub repository, branch, **commit** and path, or local file), SHA-1, and whether it was patched (then also the original) |
 | `per_job_settings` | the lines the code adds or changes in each card for every job (events, seeds, file names, ...), with placeholders such as `<seed of the chunk>` |
@@ -315,8 +322,7 @@ steering file of the full simulation the role `ddsim_steering` (for patches).
 ### Choosing the Delphes card
 
 Any Delphes detector card can be used; IDEA is only the default. Give the card and its EDM4HEP
-output config under `simulation`, in `defaults` (whole production) or per sample (e.g. to
-compare detectors on the same events):
+output config under `simulation`, in `defaults` (whole production) or per sample:
 
 ```yaml
 defaults:
@@ -331,6 +337,9 @@ samples:
       delphes_card: {replace: []}     # drop a default patch meant for card_IDEA.tcl, if there is one
     ...
 ```
+
+To run another card on the generated events of an existing sample, see
+[The same events with different simulations](#the-same-events-with-different-simulations).
 
 - The **output config** says which Delphes output arrays become which EDM4HEP collections. It
   refers to the branch names of the card's `TreeWriter` module, so it must match the card:
@@ -374,8 +383,8 @@ defaults:
   `reconstruction_args` for LCFIPlus jets); jet clustering is left to the ntuplizer, as for Delphes.
 - `keep: [sim]` also copies the ddsim output (simulated hits), and `keep: [hepmc]` the HepMC3 file
   of the Pythia8 run.
-- Samples with the same name have the same seeds. So a CLD sample and a Delphes sample with the
-  same name and cards contain the same generated events, which is useful to compare detectors.
+- To simulate the events of a Delphes sample with CLD as well, see
+  [The same events with different simulations](#the-same-events-with-different-simulations).
 
 Why Pythia8 stays inside Delphes for the fast simulation: the Delphes executables of key4hep
 cannot read HepMC, and the Gaudi version of Delphes, which can read generator events in EDM4HEP,
@@ -405,7 +414,45 @@ does not fill the links between reconstructed and generated particles (`RecoMCLi
 **Seeds** are set for every job: chunk `c` uses `seed_offset * 100000 + c + 1`, the Whizard
 integration `seed_offset * 100000`. `seed_offset` (1..8999) is derived from the sample name
 unless given. Results are reproducible, and loading a config fails if two samples would get the
-same seeds. Changing a sample's name changes its seeds.
+same seeds (except with `same_events_as`, below). Changing a sample's name changes its seeds.
+
+### The same events with different simulations
+
+To compare detector simulations (Delphes cards, Delphes and full simulation, ...) on the same
+generated events, give the other samples `same_events_as`:
+
+```yaml
+samples:
+  p8_ee_nunuH_{channel}_ecm240:              # Delphes
+    workflow: pythia8
+    channels: [Hbb, Hcc]
+    n_events: 100000
+    events_per_job: 1000                     # small enough for the full simulation below
+    cards:
+      pythia8: cards/pythia8/p8_ee_nunuH_{channel}_ecm240.cmd
+  p8_ee_nunuH_{channel}_ecm240_CLD:          # the first 10000 of the same events, with CLD
+    same_events_as: p8_ee_nunuH_{channel}_ecm240
+    channels: [Hbb, Hcc]
+    n_events: 10000
+    simulation:
+      type: fullsim
+      detector: CLD
+      reconstruction_args: [--cms, "240"]
+```
+
+The sample takes the workflow, generator cards (with their patches), `events_per_job` and seeds
+of the sample it names, so the generator produces the same events again in its jobs; only the
+simulation, `keep` and the number of events can differ. Chunk `c` of both samples then has the
+same events. The samples are still separate samples, with their own output directory and jobs,
+so they can be run at different times, or only one of them. `validation/compare_events.py`
+compares the generated events of two files, event by event.
+
+Why the events are generated again rather than read from a file: for the Pythia8 workflows,
+Delphes runs Pythia8 itself and cannot read the HepMC file that the full simulation uses (see
+[Full simulation](#full-simulation)). With the same seeds, the generators and the Whizard
+integration are reproducible: this was checked for all three workflows, between Delphes and
+CLD, on one machine. On HTCondor the two samples run on different machines with the same software
+(from CVMFS), so it is worth checking a few chunks with `validation/compare_events.py`.
 
 ## 9. Cards: central, own, and patches
 

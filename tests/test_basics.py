@@ -124,11 +124,54 @@ samples:
     "samples: {}",                                                                          # no samples
     "defaults: {patches: {delphes_crad: {append: x}}}\n"
     "samples: {s: {workflow: x, n_events: 1, cards: {}}}",                                 # patch role typo
+    # same_events_as: unknown sample, itself, a chain, in defaults; settings it takes from the other sample
+    "samples: {b: {workflow: x, n_events: 1, cards: {}, same_events_as: a}}",
+    "samples: {a: {workflow: x, n_events: 1, cards: {}, same_events_as: a}}",
+    "samples: {a: {workflow: x, n_events: 1, cards: {}}, b: {same_events_as: a}, c: {same_events_as: b}}",
+    "samples: {a: {workflow: x, n_events: 1, cards: {}}, b: {same_events_as: a, seed_offset: 7}}",
+    "defaults: {same_events_as: a}\nsamples: {a: {workflow: x, n_events: 1, cards: {}}}",
+    "samples: {a: {workflow: x, n_events: 1, cards: {}}, b: {workflow: x, same_events_as: a}}",
+    "samples: {a: {workflow: x, n_events: 1, cards: {p: c}}, b: {cards: {p: c}, same_events_as: a}}",
+    "samples: {a: {workflow: x, n_events: 1, cards: {p: c}}, b: {patches: {p: {append: x}}, same_events_as: a}}",
+    "samples: {a: {workflow: x, n_events: 1, cards: {}}, b: {events_per_job: 5, same_events_as: a}}",
 ])
 def test_config_errors(tmp_path, bad):
     """Invalid configs are refused with a ConfigError."""
     with pytest.raises(config.ConfigError):
         config.load(write(tmp_path, "production: t\nkey4hep_release: x\n" + bad))
+
+
+def test_same_events_as(tmp_path):
+    """
+    A sample with same_events_as takes the generator settings and seeds of the other sample, also
+    with channels and with another simulation, number of events and simulation card patches.
+    """
+    prod = config.load(write(tmp_path, """
+production: t
+key4hep_release: x
+defaults: {events_per_job: 100}
+samples:
+  s_{channel}:
+    workflow: pythia8
+    channels: [A, B]
+    n_events: 1000
+    cards: {pythia8: "cards/{channel}.cmd"}
+    patches: {pythia8: {append: "Higgs:useBSM = off"}}
+  s_{channel}_CLD:
+    channels: [A, B]
+    n_events: 300
+    same_events_as: s_{channel}
+    simulation: {type: fullsim, detector: CLD, reconstruction_args: [--cms, "240"]}
+    patches: {ddsim_steering: {append: x}}
+"""))
+    s = {x.name: x for x in prod.samples}
+    assert list(s) == ["s_A", "s_B", "s_A_CLD", "s_B_CLD"]   # the order of the config
+    assert s["s_A_CLD"].same_events_as == "s_A" and s["s_A"].same_events_as is None
+    a, b = s["s_A"], s["s_A_CLD"]
+    assert (b.workflow, b.cards, b.events_per_job, b.n_events) == (a.workflow, a.cards, 100, 300)
+    assert b.patches == a.patches | {"ddsim_steering": {"append": "x"}}
+    assert [s["s_A_CLD"].chunk_seed(c) for c in range(3)] == [s["s_A"].chunk_seed(c) for c in range(3)]
+    assert s["s_B_CLD"].seed_offset == s["s_B"].seed_offset != s["s_A"].seed_offset
 
 
 REFERENCE = REPO / "docs" / "production-config.md"
