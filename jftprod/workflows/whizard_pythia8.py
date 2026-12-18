@@ -1,12 +1,15 @@
-"""Workflow 'whizard_pythia8': Whizard for the hard process, Pythia8 for the rest."""
+"""
+Workflow definition for 'whizard_pythia8': Whizard for the hard process, Pythia8 for the rest.
+"""
+
 from .base import Workflow, GenOutput
 from .. import cards as cardlib
 from ..tools import whizard, lhe
 
 
 class WhizardPythia8(Workflow):
-    """Whizard writes LHE, which is rewritten by tools/lhe.py so that Pythia8 keeps its kinematics.
-
+    """
+    Whizard writes LHE, which is rewritten by tools/lhe.py so that Pythia8 keeps its kinematics.
     The Pythia8 card must be set up to read LHE (Beams:frameType = 4); Beams:LHEF is set per job.
     Whizard's own Pythia8 interface is not used: it removed the beam energy spread and was ~3x slower.
     """
@@ -25,30 +28,37 @@ class WhizardPythia8(Workflow):
         """Integrate once per sample if the card has an explicit 'integrate'."""
         return cardlib.whizard_has_integrate(cards["whizard"])
 
-    def integrate(self, cards, sample, workdir, tarball):
+    def integrate(self, *, cards, sample, workdir, tarball):
         """Integrate once per sample (Whizard), packing the grids into tarball."""
-        return whizard.integrate(cards["whizard"], sample.integration_seed, workdir, tarball)
+        return whizard.integrate(card_text=cards["whizard"], integration_seed=sample.integration_seed, workdir=workdir,
+                                 tarball=tarball)
 
-    def job_cards(self, cards, sample, seed, n_events, keep, workdir="<work dir>"):
-        """The sindarin card (LHE output) and the Pythia8 card (reading the fixed LHE) of the job."""
+    def job_cards(self, *, cards, sample, seed, n_events, keep, workdir="<work dir>"):
+        """Make the final cards for this job."""
         return {
-            "whizard": whizard.job_card(cards["whizard"], sample.integration_seed, n_events, seed, ["lhef"]),
-            "pythia8": cardlib.pythia8_settings(cards["pythia8"], {
-                "Beams:frameType": 4,
-                "Beams:LHEF": f"{workdir}/events.lhe",
-                "Main:numberOfEvents": n_events,
-                "Random:setSeed": "on",
-                "Random:seed": seed,
-            }),
-        }
+            "whizard": whizard.job_card(
+                            card_text=cards["whizard"],
+                            integration_seed=sample.integration_seed,
+                            n_events=n_events, 
+                            event_seed=seed,
+                            formats=["lhef"]),
+            "pythia8": cardlib.pythia8_settings(
+                            cards["pythia8"], {
+                                "Beams:frameType": 4,
+                                "Beams:LHEF": f"{workdir}/events.lhe",
+                                "Main:numberOfEvents": n_events,
+                                "Random:setSeed": "on",
+                                "Random:seed": seed})}
 
-    def generate(self, cards, sample, chunk, n_events, workdir, keep, integration=None):
-        """Run Whizard to LHE, make the LHE readable for Pythia8, and write a Pythia8 card that
-        reads it.
+    def generate(self, *, cards, sample, chunk, n_events, workdir, keep, integration=None):
+        """
+        Run Whizard to LHE, make the LHE readable for Pythia8, and write a Pythia8 card that reads it.
         """
         workdir = workdir.resolve()
-        job = self.job_cards(cards, sample, sample.chunk_seed(chunk), n_events, keep, workdir)
-        out = whizard.generate(job["whizard"], workdir / "whizard", ["lhef"], integration)
+        job = self.job_cards(cards=cards, sample=sample, seed=sample.chunk_seed(chunk), n_events=n_events, keep=keep,
+                             workdir=workdir)
+        out = whizard.generate(card=job["whizard"], workdir=workdir / "whizard", formats=["lhef"],
+                               integration=integration)
         fixed = workdir / "events.lhe"
         n = lhe.fix_lhe(out["lhef"], fixed)
         print(f"fix_lhe: {n} events -> {fixed}", flush=True)

@@ -300,8 +300,8 @@ All keys, their values and the merge rules are listed in the
 | workflow          | roles                | notes |
 |-------------------|----------------------|-------|
 | `pythia8`         | `pythia8`            | a complete Pythia8 card |
-| `whizard_pythia6` | `whizard`            | a sindarin card with Pythia6 shower and hadronization |
-| `whizard_pythia8` | `whizard`, `pythia8` | sindarin card for the hard process only (no shower, no hadronization); Pythia8 card set up to read LHE (`Beams:frameType = 4`, see `cards/whizard_pythia8/`) |
+| `whizard_pythia6` | `whizard`            | a Whizard card with Pythia6 shower and hadronization |
+| `whizard_pythia8` | `whizard`, `pythia8` | Whizard card for the hard process only (no shower, no hadronization); Pythia8 card set up to read LHE (`Beams:frameType = 4`, see `cards/whizard_pythia8/`) |
 
 The Delphes cards have the roles `delphes_card` and `delphes_output_config` (for patches).
 
@@ -480,6 +480,10 @@ of `Workflow` (`workflows/base.py`):
 Then add it to `WORKFLOWS` in `workflows/__init__.py`. Nothing else changes: local runs, HTCondor,
 status and validation work for it.
 
+Code convention: functions with three or more parameters are keyword-only (a bare `*` first in the
+signature, e.g. `def generate(self, *, cards, sample, ...)`), so every call names its arguments.
+Keep the method signatures of `Workflow` exactly as in `base.py`, since they are called by name.
+
 **Full simulation**: add a simulation `type` in `simulation.py`. Workflows would then also need
 to give generator-level files (HepMC or EDM4HEP) as a `GenOutput` kind.
 
@@ -550,5 +554,6 @@ defaults:
                 for {set i -$nphi} {$i <= $nphi} {incr i} { add PhiBins [expr {$i * $pi/$nphi}] }
 ```
 
-Copy it into other productions that use this card; `jftprod.py` prints a warning when it is missing.
+Copy it into other productions that use this card. Nothing warns you when it is missing, but
+`validation/validate_edm4hep.py` shows it: almost no reconstructed particles per event (`reco`).
 This only concerns this card: other Delphes cards need no patch, unless they use the same construct.

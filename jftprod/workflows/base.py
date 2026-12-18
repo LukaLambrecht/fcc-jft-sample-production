@@ -39,19 +39,19 @@ class Workflow:
         """cards: role -> card text. True if a separate (shared) integration step should run first."""
         return False
 
-    def integrate(self, cards, sample, workdir, tarball):
+    def integrate(self, *, cards, sample, workdir, tarball):
         """Run the shared integration once, packing what the jobs need into tarball (only if
         needs_integration).
         """
         raise NotImplementedError
 
-    def job_cards(self, cards, sample, seed, n_events, keep, workdir="<work dir>"):
+    def job_cards(self, *, cards, sample, seed, n_events, keep, workdir="<work dir>"):
         """The cards of one job, as role -> text: the sample's cards with the per-job settings
         (events, seeds, file names). Pure function, also used to record these settings in the
         output metadata, so generate() must build its cards with it.
         """
         raise NotImplementedError
 
-    def generate(self, cards, sample, chunk, n_events, workdir, keep, integration=None):
+    def generate(self, *, cards, sample, chunk, n_events, workdir, keep, integration=None):
         """Produce events for one job. cards: role -> card text. Returns a GenOutput."""
         raise NotImplementedError

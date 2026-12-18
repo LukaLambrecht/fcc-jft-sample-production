@@ -1,10 +1,13 @@
-"""Production configuration: a YAML file describing which samples to make (see production-configs/).
+"""
+Production configuration: a YAML file describing which samples to make.
+See the production-configs/ folder for examples.
 
-MAINTENANCE: docs/production-config.md documents the full syntax of production configs. Any
-change to the accepted keys, defaults, allowed values or their meaning (here, in cards.py, or in
-the workflows' card_roles/keepable) must be reflected there in the same change.
+MAINTENANCE: docs/production-config.md documents the full syntax of production configs.
+Any change to the accepted keys, defaults, allowed values or their meaning (here, in cards.py,
+or in the workflows' card_roles/keepable) must be reflected there in the same change.
 tests/test_basics.py::test_config_reference_is_complete checks that every key is documented.
 """
+
 import copy
 import fnmatch
 import math
@@ -14,8 +17,8 @@ from pathlib import Path
 
 import yaml
 
-# Built-in defaults; any of these can be overridden in the 'defaults' block of a production
-# config, or per sample.
+# Built-in defaults.
+# Any of these can be overridden in the 'defaults' block of a production config, or per sample.
 DEFAULTS = {
     "events_per_job": 10000,
     "simulation": {      # any Delphes card + matching EDM4HEP output config; default: IDEA
@@ -39,18 +42,25 @@ SAMPLE_KEYS = {"workflow", "n_events", "events_per_job", "cards", "patches", "si
                "keep", "channels", "seed_offset"}
 SIMULATION_KEYS = {"type", "card", "output_config"}
 SIMULATION_TYPES = {"delphes"}
-MAX_CHUNKS = 99_998   # seeds: seed_offset * 100000 + chunk + 1 (chunk seeds); seed_offset * 100000 (integration)
+# Maximum number of chunks (jobs) per sample, set by the seed scheme.
+# Each sample owns a block of 100k seeds, from seed_offset * 100k to seed_offset * 100k + (100k - 1):
+#   - the Whizard integration uses the first seed of the block, seed_offset * 100k;
+#   - chunk c (counting from 0) uses seed_offset * 100000 + c + 1.
+# With at most 99999 chunks, the last chunk seed is seed_offset * 100000 + 99999, still inside
+# the sample's own block, so different samples never share a seed.
+MAX_CHUNKS = 99_999
 
 
 class ConfigError(Exception):
-    """The production config is invalid (unknown or missing keys, bad values, colliding seeds, ...).
+    """
+    The production config is invalid (unknown or missing keys, bad values, colliding seeds, ...).
     """
 
 
-@dataclass(eq=False)   # hashable by identity, so samples can be dict keys
+@dataclass(eq=False)
 class Sample:
-    """One sample of a production, with all defaults applied and placeholders filled. Knows its
-    chunks and seeds.
+    """
+    One sample of a production, with all defaults applied and placeholders filled.
     """
     name: str
     workflow: str
@@ -69,7 +79,8 @@ class Sample:
         return math.ceil(self.n_events / self.events_per_job)
 
     def chunk_events(self, chunk):
-        """Number of events in a chunk: events_per_job, except possibly fewer in the last chunk.
+        """
+        Number of events in a chunk: events_per_job, except possibly fewer in the last chunk.
         """
         if not 0 <= chunk < self.n_chunks:
             raise ConfigError(f"{self.name}: chunk {chunk} out of range (0..{self.n_chunks - 1})")
@@ -81,8 +92,8 @@ class Sample:
 
     @property
     def integration_seed(self):
-        """Random seed of the Whizard integration; the same for all chunks, so they can share its
-        grids.
+        """
+        Random seed of the Whizard integration; the same for all chunks, so they can share its grids.
         """
         return self.seed_offset * 100_000
 
@@ -97,8 +108,9 @@ class Sample:
 
 @dataclass
 class Production:
-    """A production config: its name, key4hep release, optional output directory, samples and condor
-    settings.
+    """
+    A production config: its name, key4hep release, optional output directory,
+    samples and condor settings.
     """
     name: str
     key4hep_release: str
@@ -108,7 +120,8 @@ class Production:
     source: Path = None
 
     def select(self, patterns=None):
-        """Return the samples matching any of the glob patterns (all samples if none are given).
+        """
+        Return the samples matching any of the glob patterns (all samples if none are given).
         """
         if not patterns:
             return list(self.samples)
@@ -137,7 +150,7 @@ def _merge(base, override):
 
 
 def fill(text, **fmt):
-    """Replace {key} placeholders (only the given keys: other braces, e.g. in Tcl or sindarin, stay)."""
+    """Replace {key} placeholders (only the given keys: other braces, e.g. in Delphes or Whizard cards, stay)."""
     for k, v in fmt.items():
         text = text.replace("{" + k + "}", str(v))
     return text
@@ -154,7 +167,7 @@ def _fill(obj, **fmt):
     return obj
 
 
-def _check_keys(mapping, allowed, where):
+def _check_keys(*, mapping, allowed, where):
     """Refuse unknown keys, so that typos fail loudly instead of being ignored."""
     if not isinstance(mapping, dict):
         raise ConfigError(f"{where}: expected a mapping, got {type(mapping).__name__}")
@@ -164,43 +177,62 @@ def _check_keys(mapping, allowed, where):
 
 
 def default_seed_offset(name):
-    """Derive a seed offset (1..8999) from the sample name, so seeds are stable without configuring
-    them.
+    """
+    Derive a seed offset (1..8999) from the sample name, so seeds are stable without configuring them.
     """
     return zlib.crc32(name.encode()) % 8999 + 1   # 1..8999, so seeds stay below Pythia8's limit 900000000
 
 
 def load(path):
-    """Read a production config (YAML), apply defaults, expand channels and check everything.
+    """
+    Read a production config (YAML), apply defaults, expand channels and check everything.
     Returns a Production.
     """
+    
+    # read the file
     path = Path(path)
     with open(path) as f:
         raw = yaml.safe_load(f) or {}
     if not isinstance(raw, dict):
         raise ConfigError(f"{path}: not a YAML mapping")
-    _check_keys(raw, TOP_LEVEL_KEYS, f"{path}: top level")
+
+    # check top level keys
+    _check_keys(mapping=raw, allowed=TOP_LEVEL_KEYS, where=f"{path}: top level")
     for key in ("production", "key4hep_release", "samples"):
         if key not in raw:
             raise ConfigError(f"{path}: missing '{key}'")
     if not isinstance(raw["samples"], dict) or not raw["samples"]:
         raise ConfigError(f"{path}: 'samples' must be a non-empty mapping of sample name -> settings")
-    _check_keys(raw.get("defaults") or {}, SAMPLE_KEYS, "defaults")
-    _check_keys(raw.get("condor") or {}, set(CONDOR_DEFAULTS), "condor")
+
+    # check default and condor settings
+    _check_keys(mapping=raw.get("defaults") or {}, allowed=SAMPLE_KEYS, where="defaults")
+    _check_keys(mapping=raw.get("condor") or {}, allowed=set(CONDOR_DEFAULTS), where="condor")
     defaults = _merge(DEFAULTS, raw.get("defaults"))
+    condor = _merge(CONDOR_DEFAULTS, raw.get("condor"))
+
+    # loop over samples
     samples = []
     for template, cfg in raw["samples"].items():
         cfg = cfg or {}
-        _check_keys(cfg, SAMPLE_KEYS, f"sample {template}")
+
+        # override defaults with custom settings for this sample
+        _check_keys(mapping=cfg, allowed=SAMPLE_KEYS, where=f"sample {template}")
         cfg = _merge(defaults, cfg)
-        _check_keys(cfg["simulation"], SIMULATION_KEYS, f"sample {template}: simulation")
+
+        # check simulation settings
+        _check_keys(mapping=cfg["simulation"], allowed=SIMULATION_KEYS, where=f"sample {template}: simulation")
         if cfg["simulation"].get("type") not in SIMULATION_TYPES:
             raise ConfigError(f"sample {template}: simulation type must be one of {sorted(SIMULATION_TYPES)}")
+
+        # check channels
         channels = cfg.pop("channels", None)
         if channels is not None and (not isinstance(channels, list) or not channels):
             raise ConfigError(f"sample {template}: 'channels' must be a non-empty list")
         if channels is not None and "{channel}" not in template:
             raise ConfigError(f"sample {template}: 'channels' given but the name has no {{channel}} placeholder")
+
+        # loop over channels
+        # (dummy single-iteration loop if no channels are set)
         for channel in (channels if channels is not None else [None]):
             fmt = {"channel": channel} if channel is not None else {}
             c = _fill(cfg, **fmt)
@@ -208,10 +240,14 @@ def load(path):
             for key in ("workflow", "n_events", "cards"):
                 if key not in c:
                     raise ConfigError(f"sample {name}: missing '{key}'")
+
+            # make the sample
             s = Sample(name=name, workflow=c["workflow"], n_events=int(c["n_events"]),
                        events_per_job=int(c["events_per_job"]), cards=c["cards"], patches=c["patches"],
                        simulation=c["simulation"], keep=c["keep"],
                        seed_offset=int(c.get("seed_offset") or default_seed_offset(name)), channel=channel)
+
+            # do some more checks
             if s.n_events < 1 or s.events_per_job < 1:
                 raise ConfigError(f"sample {name}: n_events and events_per_job must be positive")
             if not isinstance(s.keep, list) or not isinstance(s.cards, dict) or not isinstance(s.patches, dict):
@@ -220,17 +256,25 @@ def load(path):
                 raise ConfigError(f"sample {name}: too many chunks ({s.n_chunks} > {MAX_CHUNKS})")
             if not 1 <= s.seed_offset <= 8999:
                 raise ConfigError(f"sample {name}: seed_offset must be in 1..8999")
+
+            # add sample to list
             samples.append(s)
+
+    # check for duplicates
     names = [s.name for s in samples]
     dupes = {n for n in names if names.count(n) > 1}
     if dupes:
         raise ConfigError(f"duplicate sample names: {sorted(dupes)}")
+
+    # set seed offsets
     offsets = {}
     for s in samples:
         if s.seed_offset in offsets:
             raise ConfigError(f"samples {offsets[s.seed_offset]} and {s.name} have the same seed_offset "
                               f"{s.seed_offset}; set 'seed_offset' explicitly for one of them")
         offsets[s.seed_offset] = s.name
-    condor = _merge(CONDOR_DEFAULTS, raw.get("condor"))
-    return Production(name=raw["production"], key4hep_release=str(raw["key4hep_release"]),
+
+    # return a production object 
+    production = Production(name=raw["production"], key4hep_release=str(raw["key4hep_release"]),
                       output=raw.get("output"), samples=samples, condor=condor, source=path)
+    return production

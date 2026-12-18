@@ -1,4 +1,9 @@
-"""Card references: resolve them to local files, and patch cards.
+"""
+Tools for handling generator and delphes cards.
+
+Tools include:
+- Resolve references to local or remote cards.
+- Apply patches.
 
 A card reference is one of:
 
@@ -16,6 +21,7 @@ back to the exact cards that were used.
 MAINTENANCE: the reference syntax and the patch keys are documented in docs/production-config.md;
 keep it in sync with any change here.
 """
+
 import os
 import re
 import subprocess
@@ -35,16 +41,20 @@ class CardError(Exception):
 
 @dataclass
 class ResolvedCard:
-    """A card reference resolved to a local file, with its provenance (repository and commit for
-    remote cards).
     """
-    ref: str            # the reference as written by the user
+    A card reference resolved to a local file,
+    with its provenance (repository and commit for remote cards).
+    """
+    ref: str            # the original reference as written by the user
     path: Path          # local file
     origin: dict = field(default_factory=dict)  # provenance (repo, ref, commit) for remote cards
 
 
 def cache_dir():
-    """Directory where remote cards are cached: $JFT_CACHE, else ~/.cache/fcc-jft-sample-production.
+    """
+    Directory where remote cards are cached.
+    Modifiable by the environment variable $JFT_CACHE
+    (default ~/.cache/fcc-jft-sample-production).
     """
     return Path(os.environ.get("JFT_CACHE", Path.home() / ".cache" / "fcc-jft-sample-production"))
 
@@ -68,9 +78,10 @@ def _resolve_commit(repo, ref):
     return _commit_cache[key]
 
 
-def _fetch(repo, commit, path):
-    """Download one file of a GitHub repository at a given commit into the cache (once), and return
-    its local path.
+def _fetch(*, repo, commit, path):
+    """
+    Download one file of a GitHub repository at a given commit into the cache (once),
+    and return its local path.
     """
     target = cache_dir() / repo.replace("/", "__") / commit / path
     if not target.exists():
@@ -96,7 +107,7 @@ def resolve(ref, **fmt):
     if m and (m["repo"] or m["alias"] in ALIASES):
         repo = m["repo"] or ALIASES[m["alias"]]
         commit = _resolve_commit(repo, m["ref"])
-        path = _fetch(repo, commit, m["path"])
+        path = _fetch(repo=repo, commit=commit, path=m["path"])
         return ResolvedCard(ref_filled, path, {"repo": repo, "git_ref": m["ref"], "commit": commit, "path": m["path"]})
     if m:
         raise CardError(f"unknown card alias '{m['alias']}' in {ref_filled} (known: {', '.join(ALIASES)})")
@@ -110,10 +121,9 @@ def resolve(ref, **fmt):
     return ResolvedCard(ref_filled, path, {"path": str(path)})
 
 
-# ---------------------------------------------------------------- patching
-
-def apply_patches(text, patches, name="card"):
-    """User-level patches from the production config.
+def apply_patches(*, text, patches, name="card"):
+    """
+    User-level patches from the production config.
 
     patches: dict with optional keys
       replace: list of {old: ..., new: ...}; each 'old' must occur exactly once
@@ -161,7 +171,7 @@ _SIMULATE_RE = re.compile(r"(?m)^[ \t]*simulate\s*\(")
 
 
 def whizard_split(text):
-    """Split a sindarin card into (everything before the first 'simulate', the rest)."""
+    """Split a Whizard card into (everything before the first 'simulate', the rest)."""
     m = _SIMULATE_RE.search(text)
     if not m:
         raise CardError("Whizard card has no 'simulate (...)' command")
@@ -169,24 +179,24 @@ def whizard_split(text):
 
 
 def whizard_has_integrate(text):
-    """True if the sindarin card has an explicit 'integrate' command, i.e. its integration can be
-    done once and reused.
+    """
+    True if the Whizard card has an explicit 'integrate' command,
+    i.e. its integration can be done once and reused.
     """
     return re.search(r"(?m)^[ \t]*integrate\s*\(", text) is not None
 
 
-def whizard_card(text, integration_seed, n_events=None, event_seed=None, sample=None, formats=None):
-    """Prepare a sindarin card, for the integration only (n_events=None) or for event generation.
-
-    Integration: the integration seed is set at the top, and the 'simulate' part is dropped.
-
-    Event generation: the job's seed must be set at the top, before 'integrate': Whizard seeds the
-    random-number generator that generates the events when the process is integrated (or its grids
-    are read), and ignores a seed set later (every job would then repeat the same events).
-    Because the seed is part of the grid file's MD5 check, that check is switched off
-    (?check_grid_file = false), so the grids of the integration job are still reused. This is
-    safe because the grids always come from the same card (see tools/whizard.integration_key).
-    n_events, the sample name and the formats are set just before 'simulate'.
+def whizard_card(*, text, integration_seed, n_events=None, event_seed=None, sample=None, formats=None):
+    """
+    Prepare a Whizard card, for the integration only (n_events=None) or for event generation.
+    Modes:
+    - Integration mode: the integration seed is set at the top, and the 'simulate' part is dropped.
+    - Event generation: note that the job's seed must be set at the top, before 'integrate';
+      Whizard ignores a seed set later (every job would then repeat the same events).
+      Because the seed is part of the grid file's MD5 check, that check is switched off
+      (?check_grid_file = false), so the grids of the integration job are still reused. This is
+      safe because the grids always come from the same card (see tools/whizard.integration_key).
+      n_events, the sample name and the formats are set just before 'simulate'.
     """
     head, tail = whizard_split(text)
     if n_events is None:

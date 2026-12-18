@@ -51,7 +51,7 @@ def per_job_settings(sample, texts):
     placeholders for the per-job values, so this record cannot drift from what jobs really do.
     """
     wf = workflows.get(sample.workflow)
-    job = wf.job_cards(texts, sample, SEED, EVENTS, sample.keep, WORKDIR)
+    job = wf.job_cards(cards=texts, sample=sample, seed=SEED, n_events=EVENTS, keep=sample.keep, workdir=WORKDIR)
     job |= simulation.job_cards(texts, SEED)
     out = {}
     for role, text in job.items():
@@ -76,7 +76,7 @@ def fingerprint(entry):
     return hashlib.sha1(json.dumps(key, sort_keys=True).encode()).hexdigest()[:16]
 
 
-def sample_entry(info, sample, texts, config_file):
+def sample_entry(*, info, sample, texts, config_file):
     """The metadata.yaml entry of one sample, from its prepared sample directory."""
     wf = workflows.get(sample.workflow)
     cards = {}
@@ -139,7 +139,7 @@ def _read_existing(meta_dir):
     return {}
 
 
-def write(production, sample_dirs, chunks, output, mode, submit_dir=None, overwrite=False):
+def write(*, production, sample_dirs, chunks, output, mode, submit_dir=None, overwrite=False):
     """Write (or update) the metadata of the given samples in <output>/metadata.
 
     sample_dirs: {sample name: prepared sample directory}; chunks: {sample name: [chunks]};
@@ -157,7 +157,7 @@ def write(production, sample_dirs, chunks, output, mode, submit_dir=None, overwr
     entries, conflicts = {}, []
     for name, sample_dir in sample_dirs.items():
         info, sample, texts = jobs.load_sample_dir(sample_dir)
-        entry = sample_entry(info, sample, texts, config_file)
+        entry = sample_entry(info=info, sample=sample, texts=texts, config_file=config_file)
         old = old_samples.get(name)
         if old and old.get("fingerprint") != entry["fingerprint"] and not overwrite:
             changed = [k for k in ("cards", "seeds", "events", "workflow", "per_job_settings")
@@ -190,14 +190,14 @@ def write(production, sample_dirs, chunks, output, mode, submit_dir=None, overwr
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         (tmp / config_file).write_bytes(config_bytes)
-        stage_out(tmp / config_file, meta_dir, use_xrootd=use_xrootd)
+        stage_out(src=tmp / config_file, dest_dir=meta_dir, use_xrootd=use_xrootd)
         for name, (entry, sample_dir, info) in entries.items():
             for f in sorted((Path(sample_dir) / "cards").rglob("*")):
                 if f.is_file():
                     rel = f.parent.relative_to(Path(sample_dir) / "cards")   # '.' or 'original'
                     dest = f"{meta_dir}/cards/{name}" + ("" if str(rel) == "." else f"/{rel}")
-                    stage_out(f, dest, use_xrootd=use_xrootd)
+                    stage_out(src=f, dest_dir=dest, use_xrootd=use_xrootd)
         (tmp / FILENAME).write_text(HEADER + yaml.safe_dump(content, sort_keys=False, width=110))
-        stage_out(tmp / FILENAME, meta_dir, use_xrootd=use_xrootd)
+        stage_out(src=tmp / FILENAME, dest_dir=meta_dir, use_xrootd=use_xrootd)
     print(f"metadata: {meta_dir}/{FILENAME}")
     return meta_dir

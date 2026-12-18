@@ -10,7 +10,7 @@ class StepError(Exception):
     """A step of a job failed (program error, missing output, failed copy)."""
 
 
-def run(cmd, cwd, log, env=None):
+def run(*, cmd, cwd, log, env=None):
     """Run a command in cwd, with stdout and stderr going to the file log. Raise StepError on failure."""
     cmd = [str(c) for c in cmd]
     full_env = dict(os.environ, OMP_NUM_THREADS="1")   # Whizard otherwise uses all cores of the node
@@ -74,7 +74,7 @@ def is_eos(path):
     return str(path).startswith(("/eos/", "root://"))
 
 
-def stage_out(src, dest_dir, name=None, use_xrootd=False):
+def stage_out(*, src, dest_dir, name=None, use_xrootd=False):
     """Copy src to dest_dir/name. Writes to a temporary name first, so incomplete files never look done."""
     src = Path(src)
     name = name or src.name

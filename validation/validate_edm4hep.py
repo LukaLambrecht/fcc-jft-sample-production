@@ -30,7 +30,7 @@ BRANCHES = ["PDG", "generatorStatus", "mass", "momentum.x", "momentum.y", "momen
             "vertex.x", "vertex.y", "vertex.z", "daughters_begin", "daughters_end"]
 
 
-def higgs_decay_ok(pdg, dbeg, dend, didx, want):
+def higgs_decay_ok(*, pdg, dbeg, dend, didx, want):
     """Per event: does the last Higgs copy decay to +-want?"""
     ok = np.zeros(len(pdg), dtype=bool)
     for i in range(len(pdg)):
@@ -43,7 +43,7 @@ def higgs_decay_ok(pdg, dbeg, dend, didx, want):
     return ok
 
 
-def mean_size(tree, collection, n):
+def mean_size(*, tree, collection, n):
     """Mean number of objects per event in a collection, or None if the file does not have it."""
     if collection not in tree:
         return None
@@ -51,14 +51,14 @@ def mean_size(tree, collection, n):
     return float(ak.mean(ak.num(tree[first_branch].array(entry_stop=n))))
 
 
-def analyse(fname, ecm, max_events, mc="Particle", reco="ReconstructedParticles", jets="Jet"):
+def analyse(*, fname, ecm, max_events, mc="Particle", reco="ReconstructedParticles", jets="Jet"):
     """Compute the checks for one file and return them as a one-line summary."""
     with uproot.open(fname) as f:
         t = f["events"]
         n = min(t.num_entries, max_events) if max_events else t.num_entries
         a = t.arrays([f"{mc}.{b}" for b in BRANCHES] + [f"_{mc}_daughters.index"], entry_stop=n, how=dict)
         a = {k.split(".", 1)[1] if k.startswith(f"{mc}.") else "dindex": v for k, v in a.items()}
-        n_reco, n_jets = mean_size(t, reco, n), mean_size(t, jets, n)
+        n_reco, n_jets = mean_size(tree=t, collection=reco, n=n), mean_size(tree=t, collection=jets, n=n)
     pdg, status = a["PDG"], a["generatorStatus"]
     apdg = abs(pdg)
     final = status == 1
@@ -81,9 +81,11 @@ def analyse(fname, ecm, max_events, mc="Particle", reco="ReconstructedParticles"
     want = next((v for k, v in EXPECTED.items() if f"_{k}_" in os.path.basename(fname)), None)
     good = "?"
     if want is not None:
-        as_lists = [[np.asarray(x) for x in ak.to_list(arr)]
-                    for arr in (pdg, a["daughters_begin"], a["daughters_end"], a["dindex"])]
-        good = int(higgs_decay_ok(*as_lists, want).sum())
+        def as_list(arr):
+            """One numpy array per event."""
+            return [np.asarray(x) for x in ak.to_list(arr)]
+        good = int(higgs_decay_ok(pdg=as_list(pdg), dbeg=as_list(a["daughters_begin"]),
+                                  dend=as_list(a["daughters_end"]), didx=as_list(a["dindex"]), want=want).sum())
     stable = sorted(set(ak.to_numpy(ak.flatten(apdg[final])).tolist()))
     return (f"{os.path.basename(fname):40s} N={n} H-decay-ok={good} | E rms {core.std():.3f} GeV "
             f"({len(core) / n:.3f} in core) | vtx {sx * 1e3:.1f}um {sy * 1e6:.0f}nm {sz:.2f}mm | "
@@ -105,7 +107,8 @@ def main():
     p.add_argument("--jets", default="Jet", help="jet collection (default: Jet)")
     args = p.parse_args()
     for f in args.files:
-        print(analyse(f, args.ecm, args.max_events, args.mc, args.reco, args.jets), flush=True)
+        print(analyse(fname=f, ecm=args.ecm, max_events=args.max_events, mc=args.mc, reco=args.reco, jets=args.jets),
+              flush=True)
 
 
 if __name__ == "__main__":

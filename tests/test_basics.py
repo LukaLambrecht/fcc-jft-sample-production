@@ -21,12 +21,13 @@ REPO = Path(__file__).resolve().parent.parent
 def test_patches():
     """Replace/prepend/append patches work, and bad patches are refused."""
     text = "a = 1\nb = 2\n"
-    out = cards.apply_patches(text, {"replace": [{"old": "b = 2", "new": "b = 3"}], "prepend": "x", "append": ["y"]})
+    out = cards.apply_patches(text=text, patches={"replace": [{"old": "b = 2", "new": "b = 3"}],
+                                                  "prepend": "x", "append": ["y"]})
     assert out == "x\na = 1\nb = 3\ny\n"
     with pytest.raises(cards.CardError):
-        cards.apply_patches(text, {"replace": [{"old": "c", "new": "d"}]})
+        cards.apply_patches(text=text, patches={"replace": [{"old": "c", "new": "d"}]})
     with pytest.raises(cards.CardError):
-        cards.apply_patches(text, {"typo": []})
+        cards.apply_patches(text=text, patches={"typo": []})
 
 
 def test_delphes_seed():
@@ -39,9 +40,10 @@ def test_delphes_seed():
 def test_whizard_card():
     """Generation cards set the job seed before integrate, and can still reuse the integration grids."""
     card = "model = SM\nintegrate (proc) { iterations = 1:100 }\nsimulate (proc) { checkpoint = 100 }\n"
-    integ = cards.whizard_card(card, 100)
+    integ = cards.whizard_card(text=card, integration_seed=100)
     assert "simulate" not in integ and "seed = 100" in integ
-    gen = cards.whizard_card(card, 100, n_events=5, event_seed=101, sample="events", formats=["stdhep"])
+    gen = cards.whizard_card(text=card, integration_seed=100, n_events=5, event_seed=101, sample="events",
+                             formats=["stdhep"])
     head, tail = cards.whizard_split(gen)
     # the job seed comes before 'integrate' (Whizard ignores seeds set later for the events),
     # with the grid MD5 check off so that the grids made with the integration seed are reused
@@ -223,8 +225,9 @@ samples:
         """Load the config, prepare its sample, and write the metadata into the same output."""
         prod = config.load(write(tmp_path, config_text))
         sample_dir = tmp_path / "prep" / str(len(list(tmp_path.glob("prep/*"))))
-        jobs.prepare_sample(prod, prod.samples[0], sample_dir, out)
-        return metadata.write(prod, {"s": sample_dir}, {"s": [0, 1]}, out, "local run", overwrite=overwrite)
+        jobs.prepare_sample(production=prod, sample=prod.samples[0], sample_dir=sample_dir, output_dir=out)
+        return metadata.write(production=prod, sample_dirs={"s": sample_dir}, chunks={"s": [0, 1]}, output=out,
+                              mode="local run", overwrite=overwrite)
 
     write_once(text)
     meta = yaml.safe_load((out / "metadata" / "metadata.yaml").read_text())

@@ -84,7 +84,7 @@ def find_tree_name(f, requested):
     return requested
 
 
-def inspect_file(path, tree_name, want_branches):
+def inspect_file(*, path, tree_name, want_branches):
     """Read entries (and optionally branches) of one file; errors are recorded instead of raised.
     """
     process, chunk = split_name(path)
@@ -111,7 +111,7 @@ def main():
         sys.exit("No .root files found.")
 
     with ThreadPoolExecutor(max_workers=args.workers) as pool:
-        infos = list(pool.map(lambda p: inspect_file(p, args.tree, args.branches), files))
+        infos = list(pool.map(lambda p: inspect_file(path=p, tree_name=args.tree, want_branches=args.branches), files))
 
     infos.sort(key=lambda i: (i["process"], i["chunk"] if i["chunk"] is not None else -1, i["path"].name))
     good = [i for i in infos if i["error"] is None]

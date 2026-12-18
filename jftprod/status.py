@@ -52,7 +52,7 @@ def list_dir(d):
         return [], d
 
 
-def done_chunks(sample, output, check_events=False):
+def done_chunks(*, sample, output, check_events=False):
     """Return {chunk: problem or None} for the files of a sample that exist."""
     names, d = list_dir(os.path.join(output, sample.name))
     pattern = re.compile(rf"^{re.escape(sample.name)}_(\d+)\.root$")
@@ -77,12 +77,12 @@ def done_chunks(sample, output, check_events=False):
     return found
 
 
-def report(production, samples, output, check_events=False):
+def report(*, production, samples, output, check_events=False):
     """Print a table; return {Sample: [missing or bad chunks]}."""
     todo = {}
     print(f"{'sample':45s} {'done':>7s} {'total':>7s}  missing / bad")
     for s in samples:
-        found = done_chunks(s, output, check_events)
+        found = done_chunks(sample=s, output=output, check_events=check_events)
         good = [c for c, problem in found.items() if problem is None]
         missing = sorted(set(range(s.n_chunks)) - set(good))
         print(f"{s.name:45s} {len(good):7d} {s.n_chunks:7d}  {ranges(missing) or '-'}")

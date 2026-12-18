@@ -1,11 +1,18 @@
-"""Workflow 'whizard_pythia6': Whizard with Pythia6 inside, as in the central FCC 'wzp6' samples."""
+"""
+Workflow definition for 'whizard_pythia6': Whizard with Pythia6 inside
+(as in the central FCC 'wzp6' samples).
+"""
+
 from .base import Workflow, GenOutput
 from .. import cards as cardlib
 from ..tools import whizard
 
 
 class WhizardPythia6(Workflow):
-    """Whizard with its internal Pythia6 shower and hadronization, writing STDHEP for Delphes."""
+    """
+    Whizard with its internal Pythia6 shower and hadronization,
+    writing STDHEP output for Delphes.
+    """
     name = "whizard_pythia6"
     description = "Whizard for the hard process, ISR and beam spread; Pythia6 (inside Whizard) for the rest"
     card_roles = ("whizard",)
@@ -19,22 +26,29 @@ class WhizardPythia6(Workflow):
         """Integrate once per sample if the card has an explicit 'integrate'."""
         return cardlib.whizard_has_integrate(cards["whizard"])
 
-    def integrate(self, cards, sample, workdir, tarball):
+    def integrate(self, *, cards, sample, workdir, tarball):
         """Integrate once per sample (Whizard), packing the grids into tarball."""
-        return whizard.integrate(cards["whizard"], sample.integration_seed, workdir, tarball)
+        return whizard.integrate(card_text=cards["whizard"], integration_seed=sample.integration_seed, workdir=workdir,
+                                 tarball=tarball)
 
     @staticmethod
     def formats(keep):
         """Whizard output formats: STDHEP for Delphes, plus HepMC if it is kept."""
         return ["stdhep"] + (["hepmc"] if "hepmc" in keep else [])
 
-    def job_cards(self, cards, sample, seed, n_events, keep, workdir="<work dir>"):
-        """The sindarin card with events, seed, output name and formats of the job."""
-        return {"whizard": whizard.job_card(cards["whizard"], sample.integration_seed, n_events, seed,
-                                            self.formats(keep))}
+    def job_cards(self, *, cards, sample, seed, n_events, keep, workdir="<work dir>"):
+        """Make the final cards with events, seed, output name and formats of the job."""
+        return {"whizard": whizard.job_card(
+                    card_text=cards["whizard"],
+                    integration_seed=sample.integration_seed,
+                    n_events=n_events,
+                    event_seed=seed,
+                    formats=self.formats(keep))}
 
-    def generate(self, cards, sample, chunk, n_events, workdir, keep, integration=None):
+    def generate(self, *, cards, sample, chunk, n_events, workdir, keep, integration=None):
         """Run Whizard for this job (reusing the integration grids) and return its STDHEP file."""
-        job = self.job_cards(cards, sample, sample.chunk_seed(chunk), n_events, keep, workdir)
-        out = whizard.generate(job["whizard"], workdir / "whizard", self.formats(keep), integration)
+        job = self.job_cards(cards=cards, sample=sample, seed=sample.chunk_seed(chunk), n_events=n_events, keep=keep,
+                             workdir=workdir)
+        out = whizard.generate(card=job["whizard"], workdir=workdir / "whizard", formats=self.formats(keep),
+                               integration=integration)
         return GenOutput(self.gen_kind, out["stdhep"], intermediates=out)

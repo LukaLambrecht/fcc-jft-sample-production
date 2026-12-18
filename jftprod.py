@@ -60,7 +60,7 @@ def output_of(args, prod):
     return out
 
 
-def chunk_selection(prod, args, default):
+def chunk_selection(*, prod, args, default):
     """
     Return {Sample: [chunks]} for the samples selected with -s and the chunks given with -c
     (or the default, if not explicitly provided).
@@ -89,7 +89,7 @@ def cmd_inspect(args):
             print(f"    {role:22s} {ref}" + ("   (patched)" if role in s.patches else ""))
         if args.cards:
             with tempfile.TemporaryDirectory() as tmp:
-                info = jobs.prepare_sample(prod, s, tmp, "/dev/null")
+                info = jobs.prepare_sample(production=prod, sample=s, sample_dir=tmp, output_dir="/dev/null")
                 for role, f in info["cards"].items():
                     if role in args.cards or "all" in args.cards:
                         origin = info["card_provenance"][role]
@@ -114,13 +114,13 @@ def cmd_run(args):
     prod = config.load(args.config)
     check_environment(prod.key4hep_release)
     out = output_of(args, prod)
-    chunks = chunk_selection(prod, args, "0")
+    chunks = chunk_selection(prod=prod, args=args, default="0")
     scratch = Path(args.workdir or jobs.scratch_root()).resolve() / prod.name
     workroot = scratch / time.strftime("%Y%m%d-%H%M%S")
     if str(workroot).startswith("/eos/"):
         sys.exit(f"work directory {workroot} is on EOS; use local disk (see --workdir)")
-    ok = local.run(prod, chunks, out, workroot, events=args.events, n_parallel=args.jobs,
-                   keep_workdir=args.keep_workdir, integration_cache=scratch / "integrations",
+    ok = local.run(production=prod, chunks=chunks, output=out, workroot=workroot, events=args.events,
+                   n_parallel=args.jobs, keep_workdir=args.keep_workdir, integration_cache=scratch / "integrations",
                    overwrite_metadata=args.overwrite_metadata)
     print(f"output: {out}")
     sys.exit(0 if ok else 1)
@@ -139,16 +139,16 @@ def cmd_submit(args):
             sys.exit("--missing and --chunks cannot be combined")
         if out.startswith("root://"):
             sys.exit("--missing needs the output as a local (/eos/...) path")
-        chunks = status.report(prod, prod.select(args.sample), out, check_events=args.check)
+        chunks = status.report(production=prod, samples=prod.select(args.sample), output=out, check_events=args.check)
         if not chunks:
             print("nothing to submit: all chunks are done")
             return
     else:
-        chunks = chunk_selection(prod, args, "all")
+        chunks = chunk_selection(prod=prod, args=args, default="all")
     submit_dir = args.submit_dir or Path(os.environ.get("JFT_SUBMIT_DIR", Path.home() / "jft-submissions")) \
         / prod.name / time.strftime("%Y%m%d-%H%M%S")
-    condor.submit(prod, chunks, out, submit_dir, dry_run=args.dry_run, max_idle=args.max_idle,
-                  overwrite_metadata=args.overwrite_metadata)
+    condor.submit(production=prod, chunks=chunks, output=out, submit_dir=submit_dir, dry_run=args.dry_run,
+                  max_idle=args.max_idle, overwrite_metadata=args.overwrite_metadata)
 
 
 def cmd_status(args):
@@ -159,7 +159,7 @@ def cmd_status(args):
     out = output_of(args, prod)
     if out.startswith("root://"):
         sys.exit("status needs the output as a local (/eos/...) path")
-    status.report(prod, prod.select(args.sample), out, check_events=args.check)
+    status.report(production=prod, samples=prod.select(args.sample), output=out, check_events=args.check)
 
 
 def cmd_job(args):
@@ -168,7 +168,7 @@ def cmd_job(args):
     """
     check_environment()
     workdir = Path(args.workdir or "work").resolve()
-    jobs.run_job(args.sample_dir, args.chunk, workdir, use_xrootd=args.xrootd)
+    jobs.run_job(sample_dir=args.sample_dir, chunk=args.chunk, workdir=workdir, use_xrootd=args.xrootd)
     jobs.clean(workdir)
 
 
@@ -178,7 +178,7 @@ def cmd_integrate(args):
     """
     check_environment()
     workdir = Path(args.workdir or "work_integration").resolve()
-    jobs.run_integration(args.sample_dir, workdir, Path(args.output).resolve())
+    jobs.run_integration(sample_dir=args.sample_dir, workdir=workdir, tarball=Path(args.output).resolve())
     jobs.clean(workdir)
 
 

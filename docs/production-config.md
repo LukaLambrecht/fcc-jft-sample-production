@@ -45,7 +45,7 @@ These keys can be used per sample, and (all of them) in `defaults`.
 |---|---|---|---|---|
 | `workflow` | yes | string | — | Generator chain: `pythia8`, `whizard_pythia6` or `whizard_pythia8` (see [Workflows](#workflows)). |
 | `n_events` | yes | integer > 0 | — | Total number of events of the sample. |
-| `events_per_job` | no | integer > 0 | `10000` | Events per job (chunk). The sample is split into `ceil(n_events / events_per_job)` chunks, at most 99998; the last chunk can be smaller. |
+| `events_per_job` | no | integer > 0 | `10000` | Events per job (chunk). The sample is split into `ceil(n_events / events_per_job)` chunks, at most 99999; the last chunk can be smaller. |
 | `cards` | yes | mapping | — | Generator cards: card role → [card reference](#card-references). The required roles depend on the workflow. |
 | `simulation` | no | mapping | IDEA Delphes | Detector simulation (see [simulation](#simulation)). |
 | `keep` | no | list | `[]` | Extra outputs to copy besides the EDM4HEP file (see [keep](#keep)). |
@@ -67,8 +67,8 @@ expansion).
 | `workflow` | required `cards` roles | can `keep` |
 |---|---|---|
 | `pythia8` | `pythia8`: complete Pythia8 card | `logs` |
-| `whizard_pythia6` | `whizard`: sindarin card with Pythia6 shower and hadronization (as the FCC-config `wzp6` cards) | `stdhep`, `hepmc`, `logs` |
-| `whizard_pythia8` | `whizard`: sindarin card for the hard process only, without shower or hadronization; `pythia8`: Pythia8 card for LHE input | `lhe`, `logs` |
+| `whizard_pythia6` | `whizard`: Whizard card with Pythia6 shower and hadronization (as the FCC-config `wzp6` cards) | `stdhep`, `hepmc`, `logs` |
+| `whizard_pythia8` | `whizard`: Whizard card for the hard process only, without shower or hadronization; `pythia8`: Pythia8 card for LHE input | `lhe`, `logs` |
 
 A workflow refuses cards of roles it does not use, and missing roles.
 
@@ -154,7 +154,7 @@ samples:
 
 This gives one sample per channel. `{channel}` is replaced in the sample name and in every string
 of its settings (card references, patches, ...). The name must contain `{channel}`. Other braces,
-e.g. in Tcl or sindarin code inside patches, are left as they are. Other settings can only be
+e.g. in Delphes (Tcl) or Whizard code inside patches, are left as they are. Other settings can only be
 changed per channel by writing the samples separately.
 
 ### Seeds

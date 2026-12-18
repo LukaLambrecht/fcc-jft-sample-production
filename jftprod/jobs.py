@@ -1,4 +1,6 @@
-"""Preparing samples and running jobs. Shared by the local and the condor runner.
+"""
+Preparing samples and running jobs.
+Shared by the local and the condor runner.
 
 prepare_sample() resolves and patches all cards of a sample once, into a 'sample directory':
 
@@ -8,6 +10,7 @@ prepare_sample() resolves and patches all cards of a sample once, into a 'sample
 
 run_job() then only needs that directory, a chunk number and a scratch directory.
 """
+
 import dataclasses
 import hashlib
 import json
@@ -34,8 +37,10 @@ def sha1(text):
 
 
 def git_version():
-    """Version of this repository ('git describe', '-dirty' if there are uncommitted changes), recorded
-    with each sample for traceability. Says so explicitly if it cannot be determined."""
+    """
+    Version of this repository ('git describe', '-dirty' if there are uncommitted changes),
+    recorded with each sample for traceability.
+    """
     try:
         out = subprocess.run(["git", "-C", REPO_DIR, "describe", "--always", "--dirty"],
                              capture_output=True, text=True, timeout=30)
@@ -47,8 +52,9 @@ def git_version():
 
 
 def check_sample(sample):
-    """Check that a sample's cards, patches, keep list and simulation fit its workflow. Returns the
-    workflow.
+    """
+    Check that a sample's cards, patches, keep list and simulation fit its workflow.
+    Returns the workflow.
     """
     wf = workflows.get(sample.workflow)
     missing = set(wf.card_roles) - set(sample.cards)
@@ -69,28 +75,35 @@ def check_sample(sample):
     return wf
 
 
-def prepare_sample(production, sample, sample_dir, output_dir):
+def prepare_sample(*, production, sample, sample_dir, output_dir):
     """Resolve, patch and copy the cards of a sample, and write sample.json."""
+
+    # build the workflow and sample dir
     wf = check_sample(sample)
     sample_dir = Path(sample_dir)
     (sample_dir / "cards").mkdir(parents=True, exist_ok=True)
+
+    # loop over all cards for this sample
     card_files, provenance, texts = {}, {}, {}
     for role, ref in sample.all_cards().items():
+        # resolve the card path
         resolved = cardlib.resolve(ref)
         original = resolved.path.read_text()
-        text = cardlib.apply_patches(original, sample.patches.get(role), f"{sample.name}/{role}")
+        # apply patches
+        text = cardlib.apply_patches(text=original, patches=sample.patches.get(role), name=f"{sample.name}/{role}")
         name = f"{role}__{resolved.path.name}"
         (sample_dir / "cards" / name).write_text(text)
+        # set provenance
         provenance[role] = resolved.origin | {"ref": ref, "sha1": sha1(text), "patched": text != original}
-        if text != original:   # keep the unpatched card too, for the output metadata
+        # in case of patches, keep the unpatched card too, for the output metadata
+        if text != original:
             (sample_dir / "cards" / "original").mkdir(exist_ok=True)
             (sample_dir / "cards" / "original" / name).write_text(original)
             provenance[role]["original_sha1"] = sha1(original)
         card_files[role], texts[role] = name, text
-    if "set PhiBins [expr {int(" in texts.get("delphes_card", ""):
-        print(f"WARNING: {sample.name}: the Delphes card gives the calorimeter phi bins as a number; with the "
-              "Delphes of key4hep 2026-04-08 this loses all tracks and towers. See 'Known issues' in README.md "
-              "for the patch.", flush=True)
+    
+    # gather everything in a dict
+    # and write it as json file
     info = {
         "production": production.name,
         "key4hep_release": production.key4hep_release,
@@ -107,7 +120,8 @@ def prepare_sample(production, sample, sample_dir, output_dir):
 
 
 def load_sample_dir(sample_dir):
-    """Read a prepared sample directory. Returns (sample.json content, Sample, {role: card text}).
+    """
+    Read a prepared sample directory. Returns (sample.json content, Sample, {role: card text}).
     """
     sample_dir = Path(sample_dir)
     info = json.loads((sample_dir / "sample.json").read_text())
@@ -116,7 +130,7 @@ def load_sample_dir(sample_dir):
     return info, sample, texts
 
 
-def run_integration(sample_dir, workdir, tarball=None):
+def run_integration(*, sample_dir, workdir, tarball=None):
     """Integrate once for a sample (Whizard). Writes the grid tarball (default: into the sample dir)."""
     info, sample, texts = load_sample_dir(sample_dir)
     tarball = Path(tarball or Path(sample_dir) / INTEGRATION_TARBALL).resolve()
@@ -124,12 +138,12 @@ def run_integration(sample_dir, workdir, tarball=None):
         print(f"{sample.name}: no separate integration needed")
         return None
     start = time.time()
-    workflows.get(sample.workflow).integrate(texts, sample, Path(workdir), tarball)
+    workflows.get(sample.workflow).integrate(cards=texts, sample=sample, workdir=Path(workdir), tarball=tarball)
     print(f"{sample.name}: integration done in {time.time() - start:.0f} s -> {tarball}", flush=True)
     return tarball
 
 
-def run_job(sample_dir, chunk, workdir, output_dir=None, use_xrootd=False):
+def run_job(*, sample_dir, chunk, workdir, output_dir=None, use_xrootd=False):
     """Run one job (chunk) of a sample in workdir and copy its outputs to output_dir."""
     sample_dir, workdir = Path(sample_dir).resolve(), Path(workdir).resolve()
     info, sample, texts = load_sample_dir(sample_dir)
@@ -145,10 +159,12 @@ def run_job(sample_dir, chunk, workdir, output_dir=None, use_xrootd=False):
     print(f"=== {sample.name} chunk {chunk}: {n_events} events, seed {sample.chunk_seed(chunk)}, "
           f"workflow {wf.name}, workdir {workdir}", flush=True)
     start = time.time()
-    gen = wf.generate(texts, sample, chunk, n_events, workdir, sample.keep, integration)
+    gen = wf.generate(cards=texts, sample=sample, chunk=chunk, n_events=n_events, workdir=workdir, keep=sample.keep,
+                      integration=integration)
     name = f"{sample.name}_{chunk}"
-    edm4hep = simulation.run(gen, texts, sample, chunk, workdir, f"{name}.root")
-    copied = [stage_out(edm4hep, output_dir, use_xrootd=use_xrootd)]
+    edm4hep = simulation.run(gen=gen, texts=texts, sample=sample, chunk=chunk, workdir=workdir,
+                             output_name=f"{name}.root")
+    copied = [stage_out(src=edm4hep, dest_dir=output_dir, use_xrootd=use_xrootd)]
     for key in sample.keep:
         if key == "logs":
             logs = workdir / f"{name}.logs.tar.gz"
@@ -158,8 +174,8 @@ def run_job(sample_dir, chunk, workdir, output_dir=None, use_xrootd=False):
             src = logs
         else:
             src = gen.intermediates[key]
-        copied.append(stage_out(src, output_dir.rstrip("/") + "/extra", f"{name}{''.join(Path(src).suffixes)}",
-                                use_xrootd=use_xrootd))
+        copied.append(stage_out(src=src, dest_dir=output_dir.rstrip("/") + "/extra",
+                                name=f"{name}{''.join(Path(src).suffixes)}", use_xrootd=use_xrootd))
     print(f"=== {sample.name} chunk {chunk} done in {time.time() - start:.0f} s:", *copied, sep="\n    ", flush=True)
     return copied
 
