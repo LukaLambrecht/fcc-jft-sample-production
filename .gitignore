@@ -1,0 +1,10 @@
+# Compiled and cached python
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Output file formats
+*.root
+*.lhe
+*.stdhep
+*.hepmc

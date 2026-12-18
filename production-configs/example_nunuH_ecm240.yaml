@@ -1,0 +1,79 @@
+# Example production configuration
+# 
+# Processes: e+e- -> Z(nu_mu nu_mu~) H(jj) at 240 GeV, with three generator setups (7 channels each).
+# Detector: Delphes (IDEA detector), EDM4HEP output.
+#
+# Use as follows:
+#   python3 jftprod.py inspect production-configs/example_nunuH_ecm240.yaml
+#   python3 jftprod.py run     production-configs/example_nunuH_ecm240.yaml -o /some/dir -s 'wzp8_*Hbb*' -n 100
+#   python3 jftprod.py submit  production-configs/example_nunuH_ecm240.yaml -o /eos/... --dry-run
+
+production: example_nunuH_ecm240
+key4hep_release: "2026-04-08"
+# output: /eos/...   # optional; otherwise give -o/--output on the command line
+
+defaults:
+  events_per_job: 10000
+  # Configure simulation.
+  # For FastSim (i.e. Delphes), use any Delphes card with a matching EDM4HEP output config.
+  # FullSim not yet supported (todo).
+  # The values given here are also the built-in defaults, repeated here for clarity.
+  simulation:
+    type: delphes
+    card: fccconfig@pre_summer2026:FCCee/Delphes/card_IDEA.tcl
+    output_config: fccconfig@pre_summer2026:FCCee/Delphes/edm4hep_IDEA.tcl
+  # Configure output.
+  # Only the EDM4HEP output is copied by default.
+  # Add e.g. [lhe, logs] to keep more.
+  keep: []
+  patches:
+    # card_IDEA.tcl (pre_summer2026) gives the calorimeter phi bins as a number, where the Delphes of
+    # key4hep 2026-04-08 expects a list of bin edges: all tracks and towers are then lost (<1 reco
+    # particle per event). This builds the same 314 phi bins as a list (52 reco particles per event).
+    delphes_card:
+      replace:
+        - old: 'set PhiBins [expr {int($pi/$EtaPhiRes) * 2}]'
+          new: |-
+            set nphi [expr {int($pi/$EtaPhiRes)}]
+                set PhiBins {}
+                for {set i -$nphi} {$i <= $nphi} {incr i} { add PhiBins [expr {$i * $pi/$nphi}] }
+
+condor:
+  flavour: workday # JobFlavour of the event generation jobs
+  integration_flavour: workday # JobFlavour of the grid integration jobs
+  max_retries: 2
+  # accounting_group: group_u_FCC.local_gen
+
+samples:
+
+  # Pure Pythia8 (own cards: FCC-config p8_BES_ee_ZH_ecm240.cmd + forced Z and H decays)
+  p8_ee_nunuH_{channel}_ecm240:
+    workflow: pythia8
+    channels: [Hbb, Hcc, Hss, Huu, Hdd, Hgg, Htautau]
+    n_events: 100000
+    cards:
+      pythia8: cards/pythia8/p8_ee_nunuH_{channel}_ecm240.cmd
+
+  # Whizard + Pythia6: central FCC-config cards, used as they are, plus vertex smearing
+  # (absent in pre_summer2026) via a patch instead of a copy of the cards.
+  wzp6_ee_nunuH_{channel}_ecm240:
+    workflow: whizard_pythia6
+    channels: [Hbb, Hcc, Hss, Huu, Hdd, Hgg, Htautau]
+    n_events: 100000
+    cards:
+      whizard: fccconfig@pre_summer2026:FCCee/Generator/Whizard/v3.1.5/wzp6_ee_nunuH_{channel}_ecm240.sin
+    patches:
+      whizard:
+        replace:
+          - old: 'MSTP(71)=1"'
+            new: 'MSTP(71)=1; MSTP(151)=1; PARP(151)=0.0097; PARP(152)=2.55E-5; PARP(153)=0.64; PARP(154)=0."'
+
+  # Whizard (hard process, ISR, beam spread) -> LHE -> Pythia8 (shower, hadronization, decays).
+  # One Whizard card for all channels: the H is decayed by Pythia8.
+  wzp8_ee_nunuH_{channel}_ecm240:
+    workflow: whizard_pythia8
+    channels: [Hbb, Hcc, Hss, Huu, Hdd, Hgg, Htautau]
+    n_events: 100000
+    cards:
+      whizard: cards/whizard/wz_ee_nunuH_ecm240.sin
+      pythia8: cards/whizard_pythia8/wzp8_ee_nunuH_{channel}_ecm240.cmd
