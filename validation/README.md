@@ -1,13 +1,14 @@
 # Validation
 
-Scripts to check produced samples: quick physics checks, and an overview of files and entries.
-Run them after `source setup.sh`, from the repository root.
+Scripts to check produced samples: quick physics checks, an overview of files and entries, and
+an export for the event display. Run them after `source setup.sh`, from the repository root.
 
 | script | input |
 |---|---|
 | `validate_edm4hep.py` | EDM4HEP files (the output of this repository) |
 | `validate_hepmc.py` | HepMC3 files |
 | `characterize_samples.py` | directories of `<sample>_<chunk>.root` files (EDM4HEP or ntuples) |
+| `export_phoenix.py` | one EDM4HEP file from CLD full simulation |
 
 ## validate_edm4hep.py
 
@@ -70,3 +71,22 @@ python3 validation/characterize_samples.py <ntuple directory> --branches --no-pe
 It shows gaps in the chunk numbers, entries per file and per sample, and unreadable files.
 It does not know how many chunks a sample should have, so missing chunks after the last one go unnoticed.
 To check against what a production should contain, use `python3 jftprod.py status <config> -o <output> --check`.
+
+## export_phoenix.py
+
+Exports a few events of a CLD full-simulation file for the Phoenix event display in a web browser:
+
+```bash
+python3 validation/export_phoenix.py <output>/p8_ee_nunuH_Hbb_ecm240/p8_ee_nunuH_Hbb_ecm240_0.root -n 5 -o events.edm4hep.json
+```
+
+To view the events:
+
+1. Copy the output file to your computer and keep its name. Phoenix only accepts names of the
+   form `<name without dots>.edm4hep.json`; the script warns if the name is different.
+2. Open https://fccsw.web.cern.ch/fccsw/phoenix/ and click 'Show' on the CLD card (default
+   geometry: o2_v07).
+3. In the menu bar at the bottom: 'Import and export options' -> 'Load .edm4hep.json'.
+
+Phoenix shows the tracks, calorimeter clusters and primary vertex, but not reconstructed particles
+or MC particles. Only a few collections are exported (about 1 MB per event instead of 25 MB).
