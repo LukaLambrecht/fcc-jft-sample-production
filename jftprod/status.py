@@ -52,6 +52,18 @@ def list_dir(d):
         return [], d
 
 
+def count_events(path):
+    """Number of events in an EDM4HEP file (local path or xrootd URL), or None if it is unreadable."""
+    import ROOT   # reads xrootd URLs natively (uproot would need fsspec-xrootd)
+    ROOT.gErrorIgnoreLevel = ROOT.kError
+    f = ROOT.TFile.Open(str(path))
+    tree = f.Get("events") if f and not f.IsZombie() else None
+    n = tree.GetEntries() if tree else None
+    if f:
+        f.Close()
+    return n
+
+
 def done_chunks(*, sample, output, check_events=False):
     """Return {chunk: problem or None} for the files of a sample that exist."""
     names, d = list_dir(os.path.join(output, sample.name))
@@ -62,18 +74,12 @@ def done_chunks(*, sample, output, check_events=False):
         if m and int(m[1]) < sample.n_chunks:
             found[int(m[1])] = None
     if check_events:
-        import ROOT   # reads xrootd URLs natively (uproot would need fsspec-xrootd)
-        ROOT.gErrorIgnoreLevel = ROOT.kError
         for c in found:
-            path = f"{d.rstrip('/')}/{sample.name}_{c}.root"
-            f = ROOT.TFile.Open(path)
-            tree = f.Get("events") if f and not f.IsZombie() else None
-            if not tree:
+            n = count_events(f"{d.rstrip('/')}/{sample.name}_{c}.root")
+            if n is None:
                 found[c] = "unreadable, or no 'events' tree"
-            elif tree.GetEntries() != sample.chunk_events(c):
-                found[c] = f"{tree.GetEntries()} events instead of {sample.chunk_events(c)}"
-            if f:
-                f.Close()
+            elif n != sample.chunk_events(c):
+                found[c] = f"{n} events instead of {sample.chunk_events(c)}"
     return found
 
 

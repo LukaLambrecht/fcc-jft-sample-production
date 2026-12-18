@@ -11,7 +11,7 @@ from ..tools import whizard
 class WhizardPythia6(Workflow):
     """
     Whizard with its internal Pythia6 shower and hadronization,
-    writing STDHEP output for Delphes.
+    writing STDHEP output for the simulation.
     """
     name = "whizard_pythia6"
     description = "Whizard for the hard process, ISR and beam spread; Pythia6 (inside Whizard) for the rest"
@@ -19,8 +19,7 @@ class WhizardPythia6(Workflow):
     keepable = ("stdhep", "hepmc")
     gen_kind = "stdhep"
     steps = ("Whizard integration: once per sample, grids reused by all jobs (if the card has 'integrate')",
-             "Whizard with Pythia6 inside: hard process, ISR, beam spread, shower, hadronization, decays -> STDHEP",
-             "Delphes (DelphesSTDHEP_EDM4HEP) -> EDM4HEP")
+             "Whizard with Pythia6 inside: hard process, ISR, beam spread, shower, hadronization, decays -> STDHEP")
 
     def needs_integration(self, cards):
         """Integrate once per sample if the card has an explicit 'integrate'."""
@@ -33,7 +32,7 @@ class WhizardPythia6(Workflow):
 
     @staticmethod
     def formats(keep):
-        """Whizard output formats: STDHEP for Delphes, plus HepMC if it is kept."""
+        """Whizard output formats: STDHEP for the simulation, plus HepMC if it is kept."""
         return ["stdhep"] + (["hepmc"] if "hepmc" in keep else [])
 
     def job_cards(self, *, cards, sample, seed, n_events, keep, workdir="<work dir>"):

@@ -45,6 +45,19 @@ def require_file(path, what):
     return path
 
 
+def expand_path(path, what):
+    """
+    Expand environment variables and ~ in a path setting, and check that it exists.
+    Used for settings that point to files in place, e.g. in the key4hep release.
+    """
+    expanded = Path(os.path.expandvars(os.path.expanduser(str(path))))
+    if "$" in str(expanded):
+        raise StepError(f"{what}: undefined environment variable in {path} (is key4hep set up?)")
+    if not expanded.exists():
+        raise StepError(f"{what}: {expanded} does not exist (from {path})")
+    return expanded
+
+
 # ---------------------------------------------------------------- copying outputs
 
 _EOS_INSTANCES = [   # local /eos path prefix -> xrootd server

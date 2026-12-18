@@ -42,17 +42,19 @@ HEADER = ("# Metadata of the samples in this directory, written by fcc-jft-sampl
 
 # Placeholders for per-job values, when recording what the code sets in the cards of each job
 EVENTS, SEED, WORKDIR = "<events in the chunk>", "<seed of the chunk>", "<work dir>"
+FIRST_EVENT = "<chunk * events_per_job>"
 
 
 def per_job_settings(sample, texts):
     """Lines the code adds or changes in each card for every job, as {role: [lines]}.
 
-    Derived from the same functions the jobs use (Workflow.job_cards, simulation.job_cards), with
+    Derived from the same functions the jobs use (Workflow.job_cards, Simulation.job_cards), with
     placeholders for the per-job values, so this record cannot drift from what jobs really do.
     """
     wf = workflows.get(sample.workflow)
     job = wf.job_cards(cards=texts, sample=sample, seed=SEED, n_events=EVENTS, keep=sample.keep, workdir=WORKDIR)
-    job |= simulation.job_cards(texts, SEED)
+    sim = simulation.get(sample.simulation["type"])
+    job |= sim.job_cards(texts=texts, seed=SEED, n_events=EVENTS, first_event=FIRST_EVENT)
     out = {}
     for role, text in job.items():
         before = set(texts[role].splitlines())
@@ -67,7 +69,7 @@ def fingerprint(entry):
     """Hash of everything that determines the events of a sample (cards, seeds, chunking, workflow)."""
     key = {
         "workflow": entry["workflow"]["name"],
-        "simulation": entry["simulation"]["type"],
+        "simulation": entry["simulation"]["settings"],
         "cards": {role: c["sha1"] for role, c in entry["cards"].items()},
         "seed_offset": entry["seeds"]["seed_offset"],
         "events_per_job": entry["events"]["events_per_job"],
@@ -79,6 +81,7 @@ def fingerprint(entry):
 def sample_entry(*, info, sample, texts, config_file):
     """The metadata.yaml entry of one sample, from its prepared sample directory."""
     wf = workflows.get(sample.workflow)
+    sim = simulation.get(sample.simulation["type"])
     cards = {}
     for role, prov in info["card_provenance"].items():
         c = {"file": f"cards/{sample.name}/{info['cards'][role]}", "reference": prov["ref"]}
@@ -97,12 +100,15 @@ def sample_entry(*, info, sample, texts, config_file):
         "production": info["production"],
         "production_config": config_file,
         "workflow": {"name": wf.name, "description": wf.description, "steps": list(wf.steps)},
-        "simulation": {"type": sample.simulation["type"], "executable": simulation.EXECUTABLES[wf.gen_kind]},
+        "simulation": {"type": sim.name, "description": sim.description,
+                       "steps": sim.steps(sample.simulation, wf.gen_kind),
+                       # settings that are not cards (the cards are listed under 'cards')
+                       "settings": {k: v for k, v in sample.simulation.items() if k not in sim.card_keys}},
         "events": {"n_events": sample.n_events, "events_per_job": sample.events_per_job,
                    "n_chunks": sample.n_chunks},
         "seeds": {"seed_offset": sample.seed_offset,
                   "chunk_seed": f"seed_offset * 100000 + chunk + 1 = {sample.chunk_seed(0)}.."
-                                f"{sample.chunk_seed(sample.n_chunks - 1)} (generators and Delphes)",
+                                f"{sample.chunk_seed(sample.n_chunks - 1)} (generators and simulation)",
                   **({"integration_seed": sample.integration_seed} if info["needs_integration"] else {})},
         "whizard_integration": ("once per sample, grids reused by all jobs" if info["needs_integration"]
                                 else ("in every job" if "whizard" in texts else None)),

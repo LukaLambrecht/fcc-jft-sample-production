@@ -22,7 +22,7 @@ class WhizardPythia8(Workflow):
              "Whizard: hard process, ISR, beam spread -> LHE",
              "fix_lhe (jftprod/tools/lhe.py): beams rewritten as collinear e+e- balancing all outgoing particles "
              "(ISR photons included), photons below 1 keV and Whizard's <weights> dropped",
-             "Pythia8 (inside DelphesPythia8_EDM4HEP): shower, hadronization, decays; Delphes -> EDM4HEP")
+             "Pythia8 card reading the fixed LHE (run by the simulation step): shower, hadronization, decays")
 
     def needs_integration(self, cards):
         """Integrate once per sample if the card has an explicit 'integrate'."""

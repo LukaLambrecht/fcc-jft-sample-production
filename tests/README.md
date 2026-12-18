@@ -15,6 +15,8 @@ They are intended to catch mistakes that might otherwise take a long time to not
   or a Whizard seed that does not reach the event generation step;
 - card patches that are applied wrongly or silently do nothing;
 - invalid or mistyped production configs that are no longer refused;
+- simulation settings that mix between types (e.g. Delphes defaults ending up in a full
+  simulation sample), or `keep` entries that the simulation cannot produce;
 - wrong LHE rewriting (`fix_lhe`);
 - metadata that no longer accurately reflect the settings,
   or that allows samples made with different settings to mix in one output directory;
@@ -33,7 +35,7 @@ python3 -m pytest tests -x -v      # stop at the first failure, show each test
 
 ## What they do not cover
 
-Running Whizard, Pythia8 and Delphes, and HTCondor. Check those with a short interactive run
+Running Whizard, Pythia8, Delphes, ddsim and the reconstruction, and HTCondor. Check those with a short interactive run
 of the samples concerned before a production, and look at the result:
 
 ```bash

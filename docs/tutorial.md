@@ -2,7 +2,7 @@
 
 This tutorial goes from a first 100-event test to a full production on HTCondor, and then
 explains how to write your own production configs, use central or own cards (generator and
-Delphes detector cards), and extend the code.
+Delphes detector cards), run the full simulation instead of Delphes, and extend the code.
 
 Contents
 
@@ -29,15 +29,21 @@ Contents
   to produce; the code knows *how*.
 - **Sample**: one physics sample, e.g. `wzp8_ee_nunuH_Hbb_ecm240`, with a workflow, cards and a
   number of events. Samples that only differ by decay channel are written once, with `{channel}`.
-- **Workflow**: the generator chain. All workflows end with Delphes and EDM4HEP output, with
-  any Delphes detector card (default: IDEA from FCC-config, see
-  [Choosing the Delphes card](#choosing-the-delphes-card)):
+- **Workflow**: the generator chain. It hands a Pythia8 card or a STDHEP file to the simulation:
 
-  | workflow          | generation                                                    | Delphes executable        |
-  |-------------------|---------------------------------------------------------------|---------------------------|
-  | `pythia8`         | Pythia8 does everything                                       | `DelphesPythia8_EDM4HEP`  |
-  | `whizard_pythia6` | Whizard (hard process, ISR, beam spread) + Pythia6 inside it   | `DelphesSTDHEP_EDM4HEP`   |
-  | `whizard_pythia8` | Whizard to LHE, then Pythia8 for shower, hadronization, decays | `DelphesPythia8_EDM4HEP`  |
+  | workflow          | generation                                                    | hands over   |
+  |-------------------|---------------------------------------------------------------|--------------|
+  | `pythia8`         | Pythia8 does everything                                       | Pythia8 card |
+  | `whizard_pythia6` | Whizard (hard process, ISR, beam spread) + Pythia6 inside it   | STDHEP file  |
+  | `whizard_pythia8` | Whizard to LHE, then Pythia8 for shower, hadronization, decays | Pythia8 card |
+
+- **Simulation**: the detector simulation, which writes the final EDM4HEP file. Every workflow
+  works with every simulation:
+
+  | simulation `type`   | what it does |
+  |---------------------|--------------|
+  | `delphes` (default) | Delphes fast simulation with any Delphes card (default: IDEA from FCC-config, see [Choosing the Delphes card](#choosing-the-delphes-card)); Pythia8 cards run inside Delphes |
+  | `fullsim`           | Geant4 full simulation (ddsim) and reconstruction of a detector, for now CLD (see [Full simulation](#full-simulation)); Pythia8 cards run standalone first |
 
 - **Chunk**: one job. A sample of `n_events` is split into chunks of `events_per_job` events.
   Chunk `c` of sample `S` gives the file `<output>/S/S_c.root`.
@@ -231,7 +237,7 @@ before any job starts, so you can always tell later exactly how a sample was mad
 |---|---|
 | `production`, `production_config` | production name, and which `production_<hash>.yaml` defined the sample |
 | `workflow` | name, description and the steps of a job (e.g. what `fix_lhe` does) |
-| `simulation` | simulation type and the Delphes executable |
+| `simulation` | simulation type, description, the steps of a job, and the settings that are not cards (e.g. detector, geometry, reconstruction options) |
 | `events` | `n_events`, `events_per_job`, `n_chunks` |
 | `seeds` | `seed_offset`, the seed of each chunk, and the Whizard integration seed |
 | `whizard_integration` | whether the integration ran once per sample or in every job |
@@ -266,7 +272,7 @@ output: /eos/...                  # optional: the default output directory (othe
 
 defaults:                         # settings for all samples; each sample can override any of them
   events_per_job: 10000           # events per job (chunk)
-  simulation:                     # any Delphes card; the values shown are the built-in defaults (IDEA)
+  simulation:                     # Delphes (shown: the built-in defaults, IDEA) or full simulation, see below
     type: delphes
     card: fccconfig@pre_summer2026:FCCee/Delphes/card_IDEA.tcl          # detector card
     output_config: fccconfig@pre_summer2026:FCCee/Delphes/edm4hep_IDEA.tcl  # what goes into EDM4HEP
@@ -303,7 +309,8 @@ All keys, their values and the merge rules are listed in the
 | `whizard_pythia6` | `whizard`            | a Whizard card with Pythia6 shower and hadronization |
 | `whizard_pythia8` | `whizard`, `pythia8` | Whizard card for the hard process only (no shower, no hadronization); Pythia8 card set up to read LHE (`Beams:frameType = 4`, see `cards/whizard_pythia8/`) |
 
-The Delphes cards have the roles `delphes_card` and `delphes_output_config` (for patches).
+The Delphes cards have the roles `delphes_card` and `delphes_output_config`, and the ddsim
+steering file of the full simulation the role `ddsim_steering` (for patches).
 
 ### Choosing the Delphes card
 
@@ -336,6 +343,43 @@ samples:
 - `validation/validate_edm4hep.py` assumes the collection names of the IDEA output config
   (`Particle`, `ReconstructedParticles`, `Jet`); use its `--mc`, `--reco` and `--jets` options
   for other names.
+
+### Full simulation
+
+With `type: fullsim`, the events go through a Geant4 simulation of the detector (ddsim) and the
+detector's reconstruction, instead of Delphes. For now the supported detector is CLD, the only
+FCC-ee detector whose reconstruction gives reconstructed particles (Pandora particle flow), as
+needed for jet flavour tagging. `production-configs/example_nunuH_ecm240_CLD.yaml` has the same
+samples as the Delphes example, with CLD:
+
+```yaml
+defaults:
+  events_per_job: 1000                    # about 10 s per event: much smaller jobs than with Delphes
+  simulation:
+    type: fullsim
+    detector: CLD
+    reconstruction_args: [--cms, "240"]   # required for CLD: collision energy (beam spot in vertexing)
+```
+
+- The geometry (`$K4GEO/.../CLD_o2_v07.xml`), the ddsim steering file (`cld_steer.py`) and the
+  reconstruction (`CLDReconstruction.py` from CLDConfig) default to those of the detector in the
+  key4hep release. Set `geometry`, `steering` or `reconstruction` to use others; all options are
+  in the [config reference](production-config.md#fullsim).
+- A job runs Pythia8 standalone if the workflow gives a Pythia8 card (`pythiaRunner`, writing
+  HepMC3), then `ddsim`, then the reconstruction. Whizard + Pythia6 STDHEP files go to ddsim
+  directly.
+- The output collections are those of the CLD reconstruction, e.g. `MCParticles`,
+  `PandoraPFOs` (reconstructed particles), `SiTracks_Refitted`, `PrimaryVertices` and
+  `RecoMCTruthLink`. Jets are not made by default (add `--enableLCFIJet` to
+  `reconstruction_args` for LCFIPlus jets); jet clustering is left to the ntuplizer, as for Delphes.
+- `keep: [sim]` also copies the ddsim output (simulated hits), and `keep: [hepmc]` the HepMC3 file
+  of the Pythia8 run.
+- Samples with the same name have the same seeds. So a CLD sample and a Delphes sample with the
+  same name and cards contain the same generated events, which is useful to compare detectors.
+
+Why Pythia8 stays inside Delphes for the fast simulation: the Delphes executables of key4hep
+cannot read HepMC, and the Gaudi version of Delphes, which can read generator events in EDM4HEP,
+does not fill the links between reconstructed and generated particles (`RecoMCLink`).
 
 **Channels**: with `channels: [Hbb, Hcc]`, the sample name and every string in the sample
 (card references, patches) has `{channel}` replaced, giving one sample per channel:
@@ -404,6 +448,10 @@ them as complete cards. The following is set per job and does not need to be in 
   integration to be done once per sample and reused.
 - Delphes (any card): `set RandomSeed` (the FCC-config cards hard-code `123`, which would give
   the same detector smearing in every job).
+- ddsim steering file (full simulation): `SIM.numberOfEvents`, `SIM.random.seed`,
+  `SIM.meta.eventNumberOffset` (event numbers unique within the sample), and the neutrinos are
+  not given to Geant4 (`SIM.physics.rejectPDGs`): Whizard lists some neutrinos twice, which
+  ddsim refuses, and neutrinos do not interact anyway.
 
 ### Patches: small changes without copying a card
 
@@ -435,8 +483,10 @@ Check the result with `python3 jftprod.py inspect <config> -s <sample> --cards <
    - `whizard_pythia6`: unpack the grids, run Whizard (with Pythia6) to STDHEP;
    - `whizard_pythia8`: unpack the grids, run Whizard to LHE, rewrite the LHE with `fix_lhe`
      (Pythia8 cannot read Whizard's beam and ISR records), write a Pythia8 card that reads it;
-   - set the Delphes seed and run the Delphes executable (with Pythia8 inside it for the Pythia8
-     workflows);
+   - simulation `delphes`: set the Delphes seed and run the Delphes executable (with Pythia8
+     inside it for a Pythia8 card);
+   - simulation `fullsim`: run Pythia8 standalone for a Pythia8 card (HepMC3), run ddsim with
+     the job's steering file, then the reconstruction of the detector;
    - copy `<sample>_<chunk>.root` (and anything in `keep`) to the output directory.
 
 ## 11. Extending the code
@@ -449,8 +499,8 @@ The code is in `jftprod/`:
 | `cards.py` | card references (local, FCC-config, GitHub), patches, and per-job card settings |
 | `jobs.py` | prepares sample directories, runs the integration and single jobs |
 | `workflows/` | one module per generator workflow, registered in `workflows/__init__.py` |
-| `simulation.py` | generator output to EDM4HEP (Delphes, with any card) |
-| `tools/` | wrappers around Whizard, Delphes, the LHE fix, running commands, copying files |
+| `simulation/` | generator output to EDM4HEP: one module per simulation type (`delphes.py`, `fullsim.py`), registered in `simulation/__init__.py`; the detectors of the full simulation in `simulation/detectors/` |
+| `tools/` | wrappers around Whizard, Pythia8, Delphes, ddsim, the LHE fix, running commands, copying files |
 | `local.py`, `condor.py` | the two ways of running jobs |
 | `status.py` | which chunks are done |
 | `metadata.py` | the `metadata` folder in the output directory |
@@ -458,8 +508,8 @@ The code is in `jftprod/`:
 Every function and class has a docstring explaining what it does and why.
 
 `metadata.py` writes the output metadata. The per-job settings it records come from the same
-`job_cards()` functions the jobs use (`Workflow.job_cards`, `simulation.job_cards`): a workflow
-must build its job cards with its `job_cards()`, so the record stays correct.
+`job_cards()` functions the jobs use (`Workflow.job_cards`, `Simulation.job_cards`): workflows
+and simulations must build their job cards with their `job_cards()`, so the record stays correct.
 
 **Keep the documentation in sync.** Any change to what a production config accepts (keys,
 defaults, allowed values, workflows, card roles, `keep` entries, card reference syntax) must
@@ -470,8 +520,8 @@ where relevant. `tests/test_basics.py` fails if an accepted key is not documente
 of `Workflow` (`workflows/base.py`):
 
 - `name`, `description`, `card_roles` (the cards it needs), `keepable` (intermediate files that
-  can be kept), `steps` (what a job does, in words, for the metadata), `gen_kind` (what Delphes
-  reads: `"pythia8"`, i.e. Delphes runs Pythia8 itself, or `"stdhep"`);
+  can be kept), `steps` (what a job does, in words, for the metadata), `gen_kind` (what it hands
+  to the simulation: `"pythia8"`, a Pythia8 card that the simulation runs, or `"stdhep"`);
 - `job_cards(...)`: the cards of one job (the sample's cards plus per-job settings), as a pure
   function;
 - `generate(...)`: produce the events of one job using `job_cards()`, and return a `GenOutput`;
@@ -484,8 +534,17 @@ Code convention: functions with three or more parameters are keyword-only (a bar
 signature, e.g. `def generate(self, *, cards, sample, ...)`), so every call names its arguments.
 Keep the method signatures of `Workflow` exactly as in `base.py`, since they are called by name.
 
-**Full simulation**: add a simulation `type` in `simulation.py`. Workflows would then also need
-to give generator-level files (HepMC or EDM4HEP) as a `GenOutput` kind.
+**A new detector for the full simulation** (e.g. IDEA or ALLEGRO, once their reconstruction
+gives reconstructed particles): add `jftprod/simulation/detectors/<name>.py` with a subclass of
+`Detector` (`detectors/base.py`): its default `geometry`, `steering` and `reconstruction`, a
+`check()` of the settings, and `reconstruct()`, which runs its reconstruction on the ddsim
+output. Then add it to `DETECTORS` in `detectors/__init__.py`. ddsim itself works for any DD4hep
+detector.
+
+**A new simulation type**: add a subclass of `Simulation` (`simulation/base.py`) in
+`jftprod/simulation/<name>.py`, with its settings (`defaults`, `card_keys`), the generator output
+kinds it `reads`, `keepable()`, `steps()`, `job_cards()` and `run()`, and add it to
+`SIMULATIONS` in `simulation/__init__.py`.
 
 **Tests**: `python3 -m pytest tests` (after `source setup.sh`) runs fast unit tests of the parts
 that need no generator. Before a large production, also run a short `run` test of the samples.
@@ -515,7 +574,7 @@ python3 jftprod.py status  CONFIG -o OUTPUT [-s PATTERN ...] [--check]
 ### Output layout
 
 ```
-<output>/<sample>/<sample>_<chunk>.root             EDM4HEP (Delphes output; collections as named in the output config)
+<output>/<sample>/<sample>_<chunk>.root             EDM4HEP (Delphes: collections as named in the output config; fullsim: reconstruction output)
 <output>/<sample>/extra/<sample>_<chunk>.<ext>      only with 'keep'
 <output>/metadata/                                  configs, cards and metadata.yaml (see Output metadata)
 ```

@@ -4,7 +4,8 @@ See the production-configs/ folder for examples.
 
 MAINTENANCE: docs/production-config.md documents the full syntax of production configs.
 Any change to the accepted keys, defaults, allowed values or their meaning (here, in cards.py,
-or in the workflows' card_roles/keepable) must be reflected there in the same change.
+in the workflows' card_roles/keepable, or in the simulation types and detectors) must be reflected
+there in the same change.
 tests/test_basics.py::test_config_reference_is_complete checks that every key is documented.
 """
 
@@ -17,15 +18,13 @@ from pathlib import Path
 
 import yaml
 
+from . import simulation
+
 # Built-in defaults.
 # Any of these can be overridden in the 'defaults' block of a production config, or per sample.
 DEFAULTS = {
     "events_per_job": 10000,
-    "simulation": {      # any Delphes card + matching EDM4HEP output config; default: IDEA
-        "type": "delphes",
-        "card": "fccconfig@pre_summer2026:FCCee/Delphes/card_IDEA.tcl",
-        "output_config": "fccconfig@pre_summer2026:FCCee/Delphes/edm4hep_IDEA.tcl",
-    },
+    "simulation": {"type": "delphes"},   # the other settings of each type: see jftprod/simulation/
     "keep": [],          # intermediate outputs to keep (see each workflow), and/or 'logs'
     "patches": {},       # role -> patch (see cards.apply_patches)
 }
@@ -40,8 +39,6 @@ CONDOR_DEFAULTS = {
 TOP_LEVEL_KEYS = {"production", "key4hep_release", "output", "defaults", "condor", "samples"}
 SAMPLE_KEYS = {"workflow", "n_events", "events_per_job", "cards", "patches", "simulation",
                "keep", "channels", "seed_offset"}
-SIMULATION_KEYS = {"type", "card", "output_config"}
-SIMULATION_TYPES = {"delphes"}
 # Maximum number of chunks (jobs) per sample, set by the seed scheme.
 # Each sample owns a block of 100k seeds, from seed_offset * 100k to seed_offset * 100k + (100k - 1):
 #   - the Whizard integration uses the first seed of the block, seed_offset * 100k;
@@ -99,11 +96,8 @@ class Sample:
 
     def all_cards(self):
         """Generator cards plus the simulation cards, as role -> reference."""
-        cards = dict(self.cards)
-        if self.simulation["type"] == "delphes":
-            cards["delphes_card"] = self.simulation["card"]
-            cards["delphes_output_config"] = self.simulation["output_config"]
-        return cards
+        sim = simulation.get(self.simulation["type"])
+        return dict(self.cards) | {role: self.simulation[key] for key, role in sim.card_keys.items()}
 
 
 @dataclass
@@ -147,6 +141,33 @@ def _merge(base, override):
         else:
             out[k] = copy.deepcopy(v)
     return out
+
+
+def _merge_settings(base, override):
+    """
+    Merge sample settings (override wins), like _merge, except for the 'simulation' block when
+    override switches to another simulation type: then the settings of the base are not used,
+    since they belong to the other type.
+    """
+    out = _merge(base, override)
+    sim = (override or {}).get("simulation")
+    base_type = base.get("simulation", {}).get("type")
+    if isinstance(sim, dict) and sim.get("type", base_type) != base_type:
+        out["simulation"] = copy.deepcopy(sim)
+    return out
+
+
+def _simulation_settings(settings, where):
+    """Check the simulation block of a sample and fill in the defaults of its type."""
+    if not isinstance(settings, dict) or settings.get("type") not in simulation.SIMULATIONS:
+        raise ConfigError(f"{where}: 'type' must be one of {sorted(simulation.SIMULATIONS)}")
+    sim = simulation.get(settings["type"])
+    _check_keys(mapping=settings, allowed={"type"} | set(sim.defaults), where=where)
+    settings = {"type": sim.name, **sim.complete({k: v for k, v in settings.items() if k != "type"})}
+    problems = sim.check(settings)
+    if problems:
+        raise ConfigError(f"{where}: " + "; ".join(problems))
+    return settings
 
 
 def fill(text, **fmt):
@@ -207,22 +228,23 @@ def load(path):
     # check default and condor settings
     _check_keys(mapping=raw.get("defaults") or {}, allowed=SAMPLE_KEYS, where="defaults")
     _check_keys(mapping=raw.get("condor") or {}, allowed=set(CONDOR_DEFAULTS), where="condor")
-    defaults = _merge(DEFAULTS, raw.get("defaults"))
+    defaults = _merge_settings(DEFAULTS, raw.get("defaults"))
     condor = _merge(CONDOR_DEFAULTS, raw.get("condor"))
 
     # loop over samples
     samples = []
+    default_patch_roles = set((raw.get("defaults") or {}).get("patches") or {})
+    used_default_patch_roles = set()
     for template, cfg in raw["samples"].items():
         cfg = cfg or {}
 
         # override defaults with custom settings for this sample
         _check_keys(mapping=cfg, allowed=SAMPLE_KEYS, where=f"sample {template}")
-        cfg = _merge(defaults, cfg)
+        own_patch_roles = set(cfg.get("patches") or {})
+        cfg = _merge_settings(defaults, cfg)
 
         # check simulation settings
-        _check_keys(mapping=cfg["simulation"], allowed=SIMULATION_KEYS, where=f"sample {template}: simulation")
-        if cfg["simulation"].get("type") not in SIMULATION_TYPES:
-            raise ConfigError(f"sample {template}: simulation type must be one of {sorted(SIMULATION_TYPES)}")
+        cfg["simulation"] = _simulation_settings(cfg["simulation"], where=f"sample {template}: simulation")
 
         # check channels
         channels = cfg.pop("channels", None)
@@ -257,8 +279,19 @@ def load(path):
             if not 1 <= s.seed_offset <= 8999:
                 raise ConfigError(f"sample {name}: seed_offset must be in 1..8999")
 
+            # patches from 'defaults' only apply to samples that have the card role (e.g. a Delphes
+            # card patch is skipped for full simulation samples); the sample's own patches always do
+            roles = set(s.all_cards())
+            s.patches = {r: patch for r, patch in s.patches.items() if r in roles or r in own_patch_roles}
+            used_default_patch_roles |= default_patch_roles & roles
+
             # add sample to list
             samples.append(s)
+
+    # check that each patch in 'defaults' is used by at least one sample (catches typos in roles)
+    unused = default_patch_roles - used_default_patch_roles
+    if unused:
+        raise ConfigError(f"defaults: patches for card roles that no sample has: {sorted(unused)}")
 
     # check for duplicates
     names = [s.name for s in samples]

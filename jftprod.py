@@ -24,7 +24,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from jftprod import config, cards, jobs, status  # noqa: E402
+from jftprod import config, cards, jobs, simulation, status  # noqa: E402
 
 
 # --- generic helper functions ---
@@ -85,6 +85,9 @@ def cmd_inspect(args):
         print(f"{s.name}\n    workflow {s.workflow}, {s.n_events} events = {s.n_chunks} chunks of "
               f"{s.events_per_job}, seeds {s.chunk_seed(0)}..{s.chunk_seed(s.n_chunks - 1)}"
               + (f", keep {s.keep}" if s.keep else ""))
+        sim = simulation.get(s.simulation["type"])
+        other = [f"{k} {v}" for k, v in s.simulation.items() if k != "type" and k not in sim.card_keys]
+        print(f"    simulation {sim.name}" + (": " + ", ".join(other) if other else ""))
         for role, ref in s.all_cards().items():
             print(f"    {role:22s} {ref}" + ("   (patched)" if role in s.patches else ""))
         if args.cards:

@@ -1,5 +1,5 @@
 """
-Tools for handling generator and delphes cards.
+Tools for handling generator and simulation cards.
 
 Tools include:
 - Resolve references to local or remote cards.

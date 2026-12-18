@@ -16,7 +16,7 @@ defaults:
   events_per_job: 10000
   # Configure simulation.
   # For FastSim (i.e. Delphes), use any Delphes card with a matching EDM4HEP output config.
-  # FullSim not yet supported (todo).
+  # For FullSim, see example_nunuH_ecm240_CLD.yaml.
   # The values given here are also the built-in defaults, repeated here for clarity.
   simulation:
     type: delphes

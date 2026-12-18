@@ -111,11 +111,19 @@ samples:
     "defaults: {typo: 1}\nsamples: {s: {workflow: x, n_events: 1, cards: {}}}",           # typo in defaults
     "condor: {flavor: x}\nsamples: {s: {workflow: x, n_events: 1, cards: {}}}",           # typo in condor
     "samples: {s: {workflow: x, n_events: 1, cards: {}, simulation: {crad: x}}}",          # typo in simulation
-    "samples: {s: {workflow: x, n_events: 1, cards: {}, simulation: {type: fullsim}}}",    # unknown type
+    "samples: {s: {workflow: x, n_events: 1, cards: {}, simulation: {type: nosuchsim}}}",  # unknown type
+    "samples: {s: {workflow: x, n_events: 1, cards: {}, simulation: {type: fullsim}}}",    # no detector
+    "samples: {s: {workflow: x, n_events: 1, cards: {}, simulation: {type: fullsim, detector: XYZ}}}",
+    "samples: {s: {workflow: x, n_events: 1, cards: {}, simulation: {type: fullsim, detector: CLD}}}",  # no --cms
+    "samples: {s: {workflow: x, n_events: 1, cards: {}, simulation: "
+    "{type: fullsim, detector: CLD, reconstruction_args: [--cms, '240', --compactFile, x]}}}",  # reserved option
+    "samples: {s: {workflow: x, n_events: 1, cards: {}, simulation: {type: fullsim, card: x}}}",  # Delphes key
     "samples: {s: {workflow: x, n_events: 0, cards: {}}}",                                 # no events
     "samples: {s: {workflow: x, n_events: 1, cards: {}, keep: logs}}",                     # keep not a list
     "samples: {'s_{channel}': {workflow: x, n_events: 1, cards: {}, channels: A}}",        # channels not a list
     "samples: {}",                                                                          # no samples
+    "defaults: {patches: {delphes_crad: {append: x}}}\n"
+    "samples: {s: {workflow: x, n_events: 1, cards: {}}}",                                 # patch role typo
 ])
 def test_config_errors(tmp_path, bad):
     """Invalid configs are refused with a ConfigError."""
@@ -127,14 +135,21 @@ REFERENCE = REPO / "docs" / "production-config.md"
 
 
 def test_config_reference_is_complete():
-    """docs/production-config.md mentions every accepted key, workflow, card role and keep entry."""
-    from jftprod import workflows
+    """
+    docs/production-config.md mentions every accepted key, workflow, simulation type, detector,
+    card role and keep entry.
+    """
+    from jftprod import simulation, workflows
+    from jftprod.simulation import detectors
     doc = REFERENCE.read_text()
-    names = (config.TOP_LEVEL_KEYS | config.SAMPLE_KEYS | config.SIMULATION_KEYS | config.SIMULATION_TYPES
-             | set(config.CONDOR_DEFAULTS) | {"replace", "prepend", "append", "old", "new",
-                                              "delphes_card", "delphes_output_config"})
+    names = (config.TOP_LEVEL_KEYS | config.SAMPLE_KEYS | set(config.CONDOR_DEFAULTS)
+             | {"replace", "prepend", "append", "old", "new"} | set(detectors.DETECTORS))
     for name, wf in workflows.WORKFLOWS.items():
         names |= {name, *wf.card_roles, *wf.keepable}
+    for name, sim in simulation.SIMULATIONS.items():
+        names |= {name, *sim().defaults, *sim.card_keys.values()}
+        for kind in sim.reads:
+            names |= set(sim().keepable(kind))
     missing = sorted(n for n in names if f"`{n}`" not in doc)
     assert not missing, f"not documented in {REFERENCE.name}: {missing}"
     for alias in cards.ALIASES:
@@ -198,6 +213,37 @@ def test_fix_lhe(tmp_path):
     assert float(lines[1][8]) + float(lines[2][8]) == pytest.approx(pz)
 
 
+def test_simulation_settings(tmp_path):
+    """
+    A sample switching to another simulation type does not inherit the settings of the default
+    type; the detector defaults are filled in; what can be kept depends on the simulation.
+    """
+    from jftprod import jobs
+    prod = config.load(write(tmp_path, """
+production: t
+key4hep_release: x
+defaults:
+  simulation: {card: my_card.tcl}
+  patches: {delphes_card: {append: x}}
+samples:
+  fast: {workflow: pythia8, n_events: 1, cards: {pythia8: x}}
+  full:
+    workflow: pythia8
+    n_events: 1
+    cards: {pythia8: x}
+    simulation: {type: fullsim, detector: CLD, reconstruction_args: [--cms, "240"]}
+    keep: [hepmc, sim]
+"""))
+    fast, full = prod.samples
+    assert fast.simulation["card"] == "my_card.tcl" and "delphes_card" in fast.patches
+    assert "delphes_card" not in full.patches        # default patch for a card the sample does not have
+    assert "card" not in full.simulation and full.simulation["geometry"].endswith("CLD_o2_v07.xml")
+    assert full.all_cards()["ddsim_steering"] == "$CLDCONFIG/share/CLDConfig/cld_steer.py"
+    jobs.check_sample(full)
+    with pytest.raises(config.ConfigError):        # Delphes cannot keep ddsim output
+        jobs.check_sample(prod.samples[0].__class__(**{**fast.__dict__, "keep": ["sim"]}))
+
+
 # --- tests for output metadata ---
 
 def test_metadata(tmp_path):
@@ -244,3 +290,39 @@ samples:
     with pytest.raises(config.ConfigError):                   # other card: refused
         write_once(changed)
     write_once(changed, overwrite=True)
+
+
+def test_metadata_fullsim(tmp_path):
+    """The per-job ddsim settings and the simulation settings are recorded for full simulation."""
+    from jftprod import jobs, metadata
+    (tmp_path / "p8.cmd").write_text("Beams:eCM = 240.\n")
+    (tmp_path / "steer.py").write_text("SIM = DD4hepSimulation()\n")
+    (tmp_path / "geometry.xml").write_text("<lccdd/>\n")
+    (tmp_path / "reco").mkdir()
+    prod = config.load(write(tmp_path, f"""
+production: t
+key4hep_release: "2026-04-08"
+samples:
+  s:
+    workflow: pythia8
+    n_events: 100
+    events_per_job: 50
+    cards: {{pythia8: {tmp_path}/p8.cmd}}
+    simulation:
+      type: fullsim
+      detector: CLD
+      geometry: {tmp_path}/geometry.xml
+      steering: {tmp_path}/steer.py
+      reconstruction: {tmp_path}/reco
+      reconstruction_args: [--cms, "240"]
+"""))
+    out = tmp_path / "output"
+    jobs.prepare_sample(production=prod, sample=prod.samples[0], sample_dir=tmp_path / "prep", output_dir=out)
+    metadata.write(production=prod, sample_dirs={"s": tmp_path / "prep"}, chunks={"s": [0, 1]}, output=out,
+                   mode="local run")
+    entry = yaml.safe_load((out / "metadata" / "metadata.yaml").read_text())["samples"]["s"]
+    assert entry["per_job_settings"]["ddsim_steering"][:3] == [
+        "SIM.numberOfEvents = <events in the chunk>", "SIM.random.seed = <seed of the chunk>",
+        "SIM.meta.eventNumberOffset = <chunk * events_per_job>"]
+    assert entry["simulation"]["settings"]["reconstruction_args"] == ["--cms", "240"]
+    assert any("pythiaRunner" in step for step in entry["simulation"]["steps"])

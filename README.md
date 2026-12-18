@@ -2,9 +2,10 @@
 
 Private sample production for FCC-ee jet flavour tagging studies.
 
-Events are generated with one of several generator workflows, passed through Delphes fast
-simulation, and written as EDM4HEP files, the input of an FCCAnalyses-based ntuplizer
-(not yet integrated in this repository).
+Events are generated with one of several generator workflows, passed through a detector
+simulation (Delphes fast simulation, or Geant4 full simulation and reconstruction), and written
+as EDM4HEP files, the input of an FCCAnalyses-based ntuplizer (not yet integrated in this
+repository).
 
 Currently supported generation workflows:
 
@@ -14,11 +15,15 @@ Currently supported generation workflows:
 | `whizard_pythia6` | Whizard                        | Pythia6 (inside Whizard)      |
 | `whizard_pythia8` | Whizard (LHE)                  | Pythia8                       |
 
-Any Delphes detector card can be used. The default is IDEA (`card_IDEA.tcl` from FCC-config
-`pre_summer2026`); another card can be specified in the production configuration file.
+Supported detector simulations, for every workflow:
+
+| simulation | detector |
+|------------|----------|
+| `delphes` (default) | any Delphes card; default IDEA (`card_IDEA.tcl` from FCC-config `pre_summer2026`) |
+| `fullsim`  | CLD (ddsim, and reconstruction with CLDConfig); other detectors can be added |
 
 What to produce is described in a short YAML file per production (`production-configs/`).
-Generator and Delphes cards are either provided by the user (`cards/`) or referenced directly from
+Generator and simulation cards are either provided by the user (`cards/`) or referenced directly from
 [FCC-config](https://github.com/HEP-FCC/FCC-config), without copying them.
 
 ## Quick start
@@ -47,7 +52,7 @@ jftprod.py          command line (inspect, card, run, submit, status)
 setup.sh            environment (key4hep)
 production-configs/ production configs
 cards/              own generator cards (central cards are referenced, not copied)
-jftprod/            the code: config, cards, jobs, workflows/, simulation, tools/, local and condor runners
+jftprod/            the code: config, cards, jobs, workflows/, simulation/, tools/, local and condor runners
 validation/         checks of the produced files
 tests/              unit tests (python3 -m pytest tests)
 docs/               tutorial, production config reference
@@ -61,8 +66,9 @@ docs/               tutorial, production config reference
 
 ## Limitations and planned extensions
 
-- **FullSim support**: Producing samples with full simulation as opposed to Delphes is planned,
-  but not yet supported in this repository.
+- **Full simulation**: only CLD for now. IDEA and ALLEGRO can be simulated with ddsim, but their
+  reconstruction does not give reconstructed particles yet (no particle flow); they can be added
+  as detectors once it does.
 - **Ntuplizer**: To produce training-ready ntuples, an additional ntuplizing step needs to be run
   on top of the EDM4HEP output produced here.
   The integration of the ntuplizer in this repository is planned but not yet done.

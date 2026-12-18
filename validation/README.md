@@ -29,7 +29,7 @@ wzp8_ee_nunuH_Hbb_ecm240_0.root  N=10000 H-decay-ok=10000 | E rms 0.281 GeV (1.0
 | `E rms`, `in core` | spread of the total final-state energy around `--ecm` (default 240 GeV), and the fraction of events within 2 GeV of it | the beam energy spread (0.165% per beam: about 0.28 GeV at 240 GeV) |
 | `vtx` | spread of the primary vertex in x, y, z | the vertex smearing of the cards (9.7 um, 25.5 nm, 0.64 mm) |
 | `nch`, `K+-`, `K0S`, `p`, `Lam`, `gam` | mean multiplicities per event | similar between workflows, up to known generator differences |
-| `reco`, `jets` | mean numbers of reconstructed particles and jets | not near zero (an empty reco record means a broken Delphes card or output config) |
+| `reco`, `jets` | mean numbers of reconstructed particles and jets | not near zero (an empty reco record means a broken Delphes card or output config); `jets` is 0 for full simulation without jet clustering |
 | `stable` | PDG IDs of the final-state particles | K0S, Lambda etc. absent (they decay); pi, K, K0L, n, p present |
 
 Main use: compare workflows or cards on the same process, and check a new setup before a full production.
@@ -39,6 +39,8 @@ Notes:
 - The Higgs-decay check needs the channel in the file name; otherwise it shows `?`.
 - Collection names default to those of the IDEA output config. For other output configs, use
   `--mc`, `--reco` and `--jets`; reco collections that are missing are shown as `-`.
+- For CLD full simulation: `--mc MCParticles --reco PandoraPFOs --jets RefinedVertexJets` (the
+  jets are only filled with `--enableLCFIJet` in `reconstruction_args`).
 
 ## validate_hepmc.py
 

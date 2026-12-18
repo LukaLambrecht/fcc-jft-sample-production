@@ -1,1 +1,1 @@
-"""Thin wrappers around the external programs (Whizard, Delphes) and file handling."""
+"""Thin wrappers around the external programs (Whizard, Pythia8, Delphes, ddsim) and file handling."""

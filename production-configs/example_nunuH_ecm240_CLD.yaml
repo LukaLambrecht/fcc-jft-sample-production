@@ -1,0 +1,72 @@
+# Example production configuration with full simulation
+#
+# Processes: e+e- -> Z(nu_mu nu_mu~) H(jj) at 240 GeV, with three generator setups (7 channels each),
+# the same as in example_nunuH_ecm240.yaml. The sample names, and so the random seeds, are the same
+# too: the generated events are identical, only the detector simulation differs.
+# Detector: CLD, Geant4 full simulation (ddsim) and reconstruction (CLDConfig), EDM4HEP output.
+#
+# Use as follows:
+#   python3 jftprod.py inspect production-configs/example_nunuH_ecm240_CLD.yaml
+#   python3 jftprod.py run     production-configs/example_nunuH_ecm240_CLD.yaml -o /some/dir -s 'p8_*Hbb*' -n 10
+#   python3 jftprod.py submit  production-configs/example_nunuH_ecm240_CLD.yaml -o /eos/... --dry-run
+
+production: example_nunuH_ecm240_CLD
+key4hep_release: "2026-04-08"
+
+defaults:
+  # Full simulation takes about 10 s per event (simulation and reconstruction), so jobs are much
+  # smaller than with Delphes: 1000 events take about 3 hours.
+  events_per_job: 1000
+  # Configure simulation.
+  # Geometry, ddsim steering file and reconstruction default to those of the detector (shown
+  # here for clarity, as written in the code); the reconstruction needs the collision energy.
+  simulation:
+    type: fullsim
+    detector: CLD
+    geometry: $K4GEO/FCCee/CLD/compact/CLD_o2_v07/CLD_o2_v07.xml
+    steering: $CLDCONFIG/share/CLDConfig/cld_steer.py
+    reconstruction: $CLDCONFIG/share/CLDConfig
+    reconstruction_args: [--cms, "240"]
+  # Configure output.
+  # Only the EDM4HEP output (reconstructed events) is copied by default.
+  # Add e.g. [sim, logs] to keep more.
+  keep: []
+
+condor:
+  flavour: workday # JobFlavour of the event generation and simulation jobs
+  integration_flavour: workday # JobFlavour of the grid integration jobs
+  max_retries: 2
+  # accounting_group: group_u_FCC.local_gen
+
+samples:
+
+  # Pure Pythia8 (own cards: FCC-config p8_BES_ee_ZH_ecm240.cmd + forced Z and H decays)
+  p8_ee_nunuH_{channel}_ecm240:
+    workflow: pythia8
+    channels: [Hbb, Hcc, Hss, Huu, Hdd, Hgg, Htautau]
+    n_events: 100000
+    cards:
+      pythia8: cards/pythia8/p8_ee_nunuH_{channel}_ecm240.cmd
+
+  # Whizard + Pythia6: central FCC-config cards, plus vertex smearing via a patch
+  # (see example_nunuH_ecm240.yaml).
+  wzp6_ee_nunuH_{channel}_ecm240:
+    workflow: whizard_pythia6
+    channels: [Hbb, Hcc, Hss, Huu, Hdd, Hgg, Htautau]
+    n_events: 100000
+    cards:
+      whizard: fccconfig@pre_summer2026:FCCee/Generator/Whizard/v3.1.5/wzp6_ee_nunuH_{channel}_ecm240.sin
+    patches:
+      whizard:
+        replace:
+          - old: 'MSTP(71)=1"'
+            new: 'MSTP(71)=1; MSTP(151)=1; PARP(151)=0.0097; PARP(152)=2.55E-5; PARP(153)=0.64; PARP(154)=0."'
+
+  # Whizard (hard process, ISR, beam spread) -> LHE -> Pythia8 (shower, hadronization, decays).
+  wzp8_ee_nunuH_{channel}_ecm240:
+    workflow: whizard_pythia8
+    channels: [Hbb, Hcc, Hss, Huu, Hdd, Hgg, Htautau]
+    n_events: 100000
+    cards:
+      whizard: cards/whizard/wz_ee_nunuH_ecm240.sin
+      pythia8: cards/whizard_pythia8/wzp8_ee_nunuH_{channel}_ecm240.cmd

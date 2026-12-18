@@ -25,6 +25,7 @@ from . import cards as cardlib
 from . import simulation
 from . import workflows
 from .config import Sample, ConfigError
+from .status import count_events
 from .tools.common import stage_out, StepError
 
 INTEGRATION_TARBALL = "integration.tar.gz"
@@ -63,23 +64,29 @@ def check_sample(sample):
     extra = set(sample.cards) - set(wf.card_roles)
     if extra:
         raise ConfigError(f"{sample.name}: workflow {wf.name} does not use cards {sorted(extra)}")
-    bad = set(sample.keep) - set(wf.keepable) - {"logs"}
+    sim = simulation.get(sample.simulation["type"])
+    if wf.gen_kind not in sim.reads:
+        raise ConfigError(f"{sample.name}: simulation {sim.name} cannot read the output of workflow {wf.name}")
+    keepable = list(wf.keepable) + list(sim.keepable(wf.gen_kind)) + ["logs"]
+    bad = set(sample.keep) - set(keepable)
     if bad:
-        raise ConfigError(f"{sample.name}: cannot keep {sorted(bad)}; workflow {wf.name} can keep "
-                          f"{list(wf.keepable) + ['logs']}")
+        raise ConfigError(f"{sample.name}: cannot keep {sorted(bad)}; with workflow {wf.name} and simulation "
+                          f"{sim.name}, it can keep {keepable}")
     bad = set(sample.patches) - set(sample.all_cards())
     if bad:
         raise ConfigError(f"{sample.name}: patches for unknown card roles {sorted(bad)}")
-    if sample.simulation.get("type") != "delphes":
-        raise ConfigError(f"{sample.name}: simulation type {sample.simulation.get('type')} not supported (yet)")
     return wf
 
 
 def prepare_sample(*, production, sample, sample_dir, output_dir):
     """Resolve, patch and copy the cards of a sample, and write sample.json."""
 
-    # build the workflow and sample dir
+    # check the sample, and that the files the simulation uses in place exist
     wf = check_sample(sample)
+    try:
+        simulation.get(sample.simulation["type"]).check_files(sample.simulation)
+    except StepError as e:
+        raise ConfigError(f"{sample.name}: {e}") from None
     sample_dir = Path(sample_dir)
     (sample_dir / "cards").mkdir(parents=True, exist_ok=True)
 
@@ -162,9 +169,14 @@ def run_job(*, sample_dir, chunk, workdir, output_dir=None, use_xrootd=False):
     gen = wf.generate(cards=texts, sample=sample, chunk=chunk, n_events=n_events, workdir=workdir, keep=sample.keep,
                       integration=integration)
     name = f"{sample.name}_{chunk}"
-    edm4hep = simulation.run(gen=gen, texts=texts, sample=sample, chunk=chunk, workdir=workdir,
-                             output_name=f"{name}.root")
-    copied = [stage_out(src=edm4hep, dest_dir=output_dir, use_xrootd=use_xrootd)]
+    sim = simulation.get(sample.simulation["type"]).run(gen=gen, texts=texts, sample=sample, chunk=chunk,
+                                                        workdir=workdir, output_name=f"{name}.root",
+                                                        keep=sample.keep)
+    found = count_events(sim.path)   # catches steps that silently stop early
+    if found != n_events:
+        raise StepError(f"{sim.path} has {found} events instead of {n_events}")
+    copied = [stage_out(src=sim.path, dest_dir=output_dir, use_xrootd=use_xrootd)]
+    intermediates = gen.intermediates | sim.intermediates
     for key in sample.keep:
         if key == "logs":
             logs = workdir / f"{name}.logs.tar.gz"
@@ -173,7 +185,7 @@ def run_job(*, sample_dir, chunk, workdir, output_dir=None, use_xrootd=False):
                     tar.add(p, arcname=str(p.relative_to(workdir)))
             src = logs
         else:
-            src = gen.intermediates[key]
+            src = intermediates[key]
         copied.append(stage_out(src=src, dest_dir=output_dir.rstrip("/") + "/extra",
                                 name=f"{name}{''.join(Path(src).suffixes)}", use_xrootd=use_xrootd))
     print(f"=== {sample.name} chunk {chunk} done in {time.time() - start:.0f} s:", *copied, sep="\n    ", flush=True)

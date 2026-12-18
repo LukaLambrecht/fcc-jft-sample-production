@@ -2,13 +2,15 @@
 
 A production config is a YAML file (usually in `production-configs/`) that lists the samples to
 produce. This page documents every key it accepts. For a guided introduction, see the
-[tutorial](tutorial.md); for a complete example, see `production-configs/example_nunuH_ecm240.yaml`.
+[tutorial](tutorial.md); for complete examples, see `production-configs/example_nunuH_ecm240.yaml`
+(Delphes) and `production-configs/example_nunuH_ecm240_CLD.yaml` (CLD full simulation).
 
 Note: to check a config without running anything, use
 `python3 jftprod.py inspect <config>`.
 
-<!-- MAINTENANCE: keep this page in sync with jftprod/config.py, jftprod/cards.py and the
-     workflows (card_roles, keepable). tests/test_basics.py checks that every key is mentioned. -->
+<!-- MAINTENANCE: keep this page in sync with jftprod/config.py, jftprod/cards.py, the workflows
+     (card_roles, keepable), the simulation types (defaults, card_keys, keepable) and the detectors.
+     tests/test_basics.py checks that every key is mentioned. -->
 
 ## Overview
 
@@ -46,7 +48,7 @@ These keys can be used per sample, and (all of them) in `defaults`.
 | `n_events` | yes | integer > 0 | - | Total number of events of the sample. |
 | `events_per_job` | no | integer > 0 | `10000` | Events per job (chunk). The sample is split into `ceil(n_events / events_per_job)` chunks, at most 99999; the last chunk can be smaller. |
 | `cards` | yes | mapping | - | Generator cards: card role -> [card reference](#card-references). The required roles depend on the workflow. |
-| `simulation` | no | mapping | IDEA Delphes | Detector simulation (see [simulation](#simulation)). |
+| `simulation` | no | mapping | Delphes, IDEA card | Detector simulation: Delphes or full simulation (see [simulation](#simulation)). |
 | `keep` | no | list | `[]` | Extra outputs to copy besides the EDM4HEP file (see [keep](#keep)). |
 | `patches` | no | mapping | `{}` | Changes to cards without copying them: card role -> patch (see [patches](#patches)). |
 | `channels` | no | list | - | Expands the sample into one sample per channel (see [channels](#channels)). |
@@ -56,6 +58,10 @@ These keys can be used per sample, and (all of them) in `defaults`.
 settings are merged. Mappings (`simulation`, `patches`, `cards`, and the patch of one card role)
 are merged key by key, so a sample only needs to give the keys it changes. Lists (e.g. `keep`,
 `channels`, a patch's `replace` list) and plain values replace the earlier value as a whole.
+Two exceptions: a `simulation` with another `type` than the earlier one replaces it as a whole
+(settings of one type mean nothing for another), and patches from `defaults` are skipped for
+samples that do not have that card role (e.g. a Delphes card patch for a full simulation sample).
+A patch in `defaults` that no sample uses at all is an error.
 
 **Sample names** become directory and file names (`<output>/<name>/<name>_<chunk>.root`). Use
 letters, digits and underscores. Names must be unique within a production (after channel
@@ -86,12 +92,27 @@ Set per job, so not needed in the cards (any value there is overridden):
 | Pythia8 | `Main:numberOfEvents`, `Random:setSeed = on`, `Random:seed` (and in `whizard_pythia8`: `Beams:frameType = 4`, `Beams:LHEF`) |
 | Whizard | `seed` (at the top: Whizard only uses a seed set before `integrate`), `?check_grid_file = false` (to reuse the grids made with the integration seed), `n_events`, `$sample`, `sample_format` (+ `$extension_stdhep`) |
 | Delphes card | `set RandomSeed` |
+| ddsim steering file | `SIM.numberOfEvents`, `SIM.random.seed`, `SIM.meta.eventNumberOffset` (`chunk * events_per_job`, so event numbers are unique within the sample), and the neutrinos (PDG 12, 14, 16) are added to `SIM.physics.rejectPDGs` (see [fullsim](#fullsim)) |
 
 ### simulation
 
+The detector simulation turns the generator output into the final EDM4HEP file. Its `type`
+selects which other keys are accepted:
+
+| `type` | what it does | keys |
+|---|---|---|
+| `delphes` (default) | Delphes fast simulation, any Delphes card | `card`, `output_config` |
+| `fullsim` | Geant4 full simulation with ddsim, then the reconstruction of the detector | `detector`, `geometry`, `steering`, `reconstruction`, `reconstruction_args` |
+
+All workflows work with both types. The workflows `pythia8` and `whizard_pythia8` end with a
+Pythia8 card: Delphes runs it inside (`DelphesPythia8_EDM4HEP`), the full simulation runs it
+standalone first (`pythiaRunner`, writing HepMC3). `whizard_pythia6` gives a STDHEP file, which
+both read directly.
+
+#### delphes
+
 | key | type | default | meaning |
 |---|---|---|---|
-| `type` | string | `delphes` | Simulation type. Only `delphes` exists for now. |
 | `card` | card reference | `fccconfig@pre_summer2026:FCCee/Delphes/card_IDEA.tcl` | Delphes detector card. Any Delphes card works; IDEA is only the default. |
 | `output_config` | card reference | `fccconfig@pre_summer2026:FCCee/Delphes/edm4hep_IDEA.tcl` | EDM4HEP output config: which Delphes output arrays become which EDM4HEP collections. It refers to the branch names of the card's `TreeWriter`, so it must match the card. |
 
@@ -101,19 +122,50 @@ For patches, the Delphes card has the role `delphes_card` and the output config 
 Note: `card_IDEA.tcl` from `pre_summer2026` needs a patch with key4hep 2026-04-08 (see
 [Known issues](tutorial.md#known-issues)).
 
+#### fullsim
+
+| key | type | default | meaning |
+|---|---|---|---|
+| `detector` | string | required | Detector: selects the reconstruction and the defaults below. Only `CLD` for now. |
+| `geometry` | path | per detector | Main compact XML file of the detector geometry (DD4hep), used by ddsim and the reconstruction. Environment variables are expanded. Used in place, not copied: it includes other files. |
+| `steering` | card reference | per detector | ddsim steering file (Python). Its card role, e.g. for patches, is `ddsim_steering`. |
+| `reconstruction` | path | per detector | Directory with the reconstruction configuration. Environment variables are expanded; copied into the work directory of each job. |
+| `reconstruction_args` | list of strings | `[]` | Extra options of the reconstruction script. |
+
+The paths must be readable from the batch nodes (e.g. CVMFS, AFS or EOS). They are checked when
+the production is prepared.
+
+| `detector` | `geometry` | `steering` | `reconstruction` |
+|---|---|---|---|
+| `CLD` | `$K4GEO/FCCee/CLD/compact/CLD_o2_v07/CLD_o2_v07.xml` | `$CLDCONFIG/share/CLDConfig/cld_steer.py` | `$CLDCONFIG/share/CLDConfig` (runs `CLDReconstruction.py`) |
+
+For `CLD`, `reconstruction_args` must contain the collision energy, `--cms <91|160|240|365>`,
+which sets the beam spot size used in the vertexing. Other useful options are
+`--enableLCFIJet` (LCFIPlus jet clustering and flavour tagging) and `--trackingOnly`. The code
+sets `--inputFiles`, `--outputBasename`, `--compactFile` and the number of events itself.
+
+Whizard lists some neutrinos twice in its event record, the first copy having the second as its
+daughter, which ddsim refuses. Since neutrinos do not interact, the code adds them to
+`SIM.physics.rejectPDGs` of every job: they are not given to Geant4, and stay in `MCParticles`.
+
+Full simulation takes about 10 s per event for CLD (simulation plus reconstruction), so use
+much smaller `events_per_job` than with Delphes (e.g. 1000).
+
 ### keep
 
 By default, only the final EDM4HEP file of each job is copied to the output directory. Each
 `keep` entry copies one more file per job to `<output>/<sample>/extra/<sample>_<chunk>.<extension>`:
 
-| entry | workflows | file |
+| entry | available with | file |
 |---|---|---|
-| `stdhep` | `whizard_pythia6` | Whizard's STDHEP output (the Delphes input) |
-| `hepmc` | `whizard_pythia6` | HepMC output, which Whizard then also writes |
-| `lhe` | `whizard_pythia8` | LHE file after `fix_lhe`, as read by Pythia8 |
+| `stdhep` | workflow `whizard_pythia6` | Whizard's STDHEP output (the input of the simulation) |
+| `hepmc` | workflow `whizard_pythia6` | HepMC output, which Whizard then also writes |
+| `hepmc` | workflows `pythia8`, `whizard_pythia8` with simulation `fullsim` | HepMC3 output of the standalone Pythia8 run |
+| `lhe` | workflow `whizard_pythia8` | LHE file after `fix_lhe`, as read by Pythia8 |
+| `sim` | simulation `fullsim` | ddsim output: simulated hits, before reconstruction (large) |
 | `logs` | all | tarball with the logs of all steps of the job |
 
-Entries the workflow does not support are refused.
+Entries that the workflow and simulation of a sample do not support are refused.
 
 ### patches
 
@@ -122,7 +174,8 @@ A patch changes a card without copying it. The patches of one card are applied i
 
 ```yaml
 patches:
-  <card role>:                     # a role from 'cards', or delphes_card / delphes_output_config
+  <card role>:                     # a role from 'cards', or of the simulation (delphes_card,
+                                   # delphes_output_config, or ddsim_steering)
     replace:                       # list of replacements
       - old: <text>                # must occur exactly once in the card, or the production refuses to start
         new: <text>
@@ -136,9 +189,9 @@ patches:
 - In Pythia8 cards, later settings override earlier ones, so `append` can change any setting.
 - Patches of the same card role from `defaults` and from a sample are merged by key: a sample's
   `replace` list replaces the default `replace` list of that role; it is not added to it.
-- Patches in `defaults` apply to every sample, even to a sample that uses another card for that
-  role. If such a patch does not fit the other card, clear it in the sample, e.g.
-  `patches: {delphes_card: {replace: []}}`.
+- Patches in `defaults` apply to every sample that has that card role, even to a sample that
+  uses another card for that role. If such a patch does not fit the other card, clear it in the
+  sample, e.g. `patches: {delphes_card: {replace: []}}`. Samples without that role skip it.
 - `python3 jftprod.py inspect <config> -s <sample> --cards <role>` shows the patched card.
 
 ### channels
@@ -161,7 +214,7 @@ changed per channel by writing the samples separately.
 Each sample has a `seed_offset` between 1 and 8999. Unless given, it is derived from the sample
 name (so renaming a sample changes its seeds). Then:
 
-- chunk `c` uses seed `seed_offset * 100000 + c + 1` (generator and Delphes);
+- chunk `c` uses seed `seed_offset * 100000 + c + 1` (generator and detector simulation);
 - the Whizard integration uses `seed_offset * 100000`.
 
 Seeds are reproducible, stay below Pythia8's maximum (900000000), and loading a config fails if
@@ -171,7 +224,8 @@ would get the same offset, which is refused.
 
 ## Card references
 
-Wherever a card is expected (`cards`, `simulation.card`, `simulation.output_config`):
+Wherever a card is expected (`cards`, `simulation.card`, `simulation.output_config`,
+`simulation.steering`):
 
 | form | example | meaning |
 |---|---|---|
@@ -251,4 +305,17 @@ samples:
       card: fccconfig@pre_summer2026:FCCee/Delphes/delphes_card_IDEAtrkCov.tcl
     patches:
       delphes_card: {replace: []}              # the default patch is for card_IDEA.tcl only
+
+  p8_ee_nunuH_Hbb_ecm240_CLD:                  # same physics, CLD full simulation
+    workflow: pythia8
+    n_events: 100000
+    events_per_job: 1000
+    seed_offset: 4243
+    keep: [sim]
+    cards:
+      pythia8: cards/pythia8/p8_ee_nunuH_Hbb_ecm240.cmd
+    simulation:                                # another type: the Delphes settings above are not used
+      type: fullsim
+      detector: CLD
+      reconstruction_args: [--cms, "240"]
 ```

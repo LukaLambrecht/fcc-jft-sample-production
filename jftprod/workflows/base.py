@@ -1,11 +1,11 @@
 """Workflow base class.
 
 A workflow is the generator part of the chain. Its generate() returns a GenOutput, which the
-simulation step (jftprod/simulation.py) turns into EDM4HEP:
+simulation step (jftprod/simulation/) turns into EDM4HEP:
 
-    kind "pythia8": a ready-to-run Pythia8 card (DelphesPythia8_EDM4HEP runs Pythia8 itself)
+    kind "pythia8": a ready-to-run Pythia8 card; the simulation runs it (Delphes runs Pythia8
+                    inside, the full simulation runs it standalone first)
     kind "stdhep":  a STDHEP event file
-    (later, for full simulation: "hepmc" or "edm4hep" generator-level files)
 
 To add a workflow: subclass Workflow in a new module in this directory, and register it in
 workflows/__init__.py.
@@ -16,8 +16,8 @@ from pathlib import Path
 
 @dataclass
 class GenOutput:
-    """What a workflow produced for one job: what Delphes should read (kind, path), and intermediate
-    files that can be kept.
+    """What a workflow produced for one job: what the simulation should read (kind, path), and
+    intermediate files that can be kept.
     """
     kind: str
     path: Path
@@ -33,7 +33,7 @@ class Workflow:
     card_roles = ()            # required generator cards, e.g. ("whizard", "pythia8")
     keepable = ()              # intermediate outputs that can be kept, e.g. ("lhe",)
     steps = ()                 # what a job does, in words (recorded in the output metadata)
-    gen_kind = None            # kind of the GenOutput, i.e. what Delphes reads ("pythia8" or "stdhep")
+    gen_kind = None            # kind of the GenOutput, i.e. what the simulation reads ("pythia8" or "stdhep")
 
     def needs_integration(self, cards):
         """cards: role -> card text. True if a separate (shared) integration step should run first."""
